@@ -144,3 +144,7 @@ verify_jwt = false
 [functions.mcp]
 verify_jwt = false
 # Universal AI Connector — the MCP SDK validates OAuth 2.1 tokens itself.
+
+[functions.extract-maintenance-documents]
+verify_jwt = false
+# Validates caller JWT with Auth and checks owner/admin via caller-session RPC before extraction.

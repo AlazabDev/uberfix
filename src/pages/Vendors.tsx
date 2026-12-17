@@ -23,6 +23,7 @@ export default function Vendors() {
     { key: "phone", header: "الهاتف", render: v => <span dir="ltr">{v.phone || "—"}</span> },
     { key: "email", header: "البريد الإلكتروني", render: v => <span className="break-all" dir="ltr">{v.email || "—"}</span> },
     { key: "status", header: "الحالة", render: v => <Badge variant="outline" className={v.status === "active" || v.status === "available" ? "text-success border-success/30 bg-success/10" : "text-muted-foreground"}>{statusLabels[v.status || ""] || v.status || "غير محدد"}</Badge> },
+    { key: "verified_at", header: "الاعتماد", render: v => <Badge variant="outline">{v.verified_at ? "معتمد" : "غير معتمد"}</Badge> },
     { key: "actions", header: "الإجراءات", render: v => <Button variant="ghost" size="icon" aria-label="عرض المورد" title="عرض المورد" onClick={e => { e.stopPropagation(); navigate(`/vendors/${v.id}`); }}><Eye className="h-4 w-4" /></Button> },
   ];
   return <div className="space-y-4 p-4 sm:p-6">

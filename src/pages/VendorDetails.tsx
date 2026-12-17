@@ -26,6 +26,7 @@ interface Vendor {
   experience_years: number | null;
   profile_image: string | null;
   total_jobs: number | null;
+  verified_at?: string | null;
   current_latitude: number | null;
   current_longitude: number | null;
   is_tracking_enabled: boolean | null;
@@ -53,7 +54,10 @@ const VendorDetails = () => {
         .maybeSingle();
 
       if (error) throw error;
-      setVendor(data);
+      if (!data) { setVendor(null); return; }
+      const { data: provider, error: providerError } = await supabase.from("service_providers").select("verified_at").eq("provider_kind", "vendor").eq("primary_source_id", id).maybeSingle();
+      if (providerError) throw providerError;
+      setVendor({ ...data, verified_at: provider?.verified_at ?? null });
     } catch (error) {
       console.error("Error fetching vendor:", error);
       toast({
@@ -95,7 +99,7 @@ const VendorDetails = () => {
     offline: { label: "غير متاح", className: "bg-muted text-muted-foreground" }
   };
 
-  const currentStatus = vendor.status && vendor.status in statusConfig ? vendor.status : "available";
+  const currentStatus = vendor.status && vendor.status in statusConfig ? statusConfig[vendor.status as keyof typeof statusConfig] : { label: vendor.status === "active" ? "نشط" : vendor.status === "pending" ? "قيد المراجعة" : vendor.status === "suspended" ? "موقوف" : "غير محدد", className: "bg-muted text-muted-foreground" };
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-6" dir="rtl">
@@ -119,8 +123,8 @@ const VendorDetails = () => {
                   {vendor.name.charAt(0)}
                 </AvatarFallback>
               </Avatar>
-              <Badge className={statusConfig[currentStatus as keyof typeof statusConfig].className}>
-                {statusConfig[currentStatus as keyof typeof statusConfig].label}
+              <Badge className={currentStatus.className}>
+                {currentStatus.label}
               </Badge>
             </div>
 
@@ -129,7 +133,7 @@ const VendorDetails = () => {
               <div>
                 <div className="flex items-center gap-2 mb-2">
                   <h1 className="text-3xl font-bold">{vendor.name}</h1>
-                  <Shield className="h-6 w-6 text-green-500" />
+                  {vendor.verified_at && <Shield aria-label="معتمد" className="h-6 w-6 text-green-500" />}
                 </div>
                 {vendor.company_name && (
                   <p className="text-lg text-muted-foreground">{vendor.company_name}</p>
@@ -148,7 +152,7 @@ const VendorDetails = () => {
                 <div className="flex items-center gap-2">
                   <Briefcase className="h-5 w-5 text-primary" />
                   <div>
-                    <p className="text-sm text-muted-foreground">المهام المنجزة</p>
+                    <p className="text-sm text-muted-foreground">عدد التقييمات</p>
                     <p className="text-lg font-semibold">{vendor.total_jobs || 0}</p>
                   </div>
                 </div>
@@ -162,7 +166,7 @@ const VendorDetails = () => {
                 <div className="flex items-center gap-2">
                   <Award className="h-5 w-5 text-primary" />
                   <div>
-                    <p className="text-sm text-muted-foreground">سعر الساعة</p>
+                    <p className="text-sm text-muted-foreground">السعر القياسي</p>
                     <p className="text-lg font-semibold">{vendor.unit_rate || 0} ج.م</p>
                   </div>
                 </div>

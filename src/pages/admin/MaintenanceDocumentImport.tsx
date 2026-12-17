@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Upload, CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
+import { Upload, AlertTriangle, Loader2, Download } from "lucide-react";
+import { exportTableCsv } from "@/lib/exportUtils";
 import { toast } from "sonner";
 
 interface ExtractedItem {
@@ -22,7 +23,6 @@ interface ExtractedItem {
 export default function MaintenanceDocumentImport() {
   const [items, setItems] = useState<ExtractedItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   // تحويل الملف إلى Base64
   const fileToBase64 = (file: File): Promise<string> =>
@@ -37,79 +37,66 @@ export default function MaintenanceDocumentImport() {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const selected = Array.from(files);
+    e.target.value = "";
     setLoading(true);
+    for (const file of selected) {
     try {
-      const file = files[0];
-      const base64 = await fileToBase64(file);
-
-      const { data, error } = await supabase.functions.invoke("extract-maintenance-documents", {
-        body: {
-          fileBase64: base64,
-          mimeType: file.type,
-        },
-      });
+      if (file.size > 10 * 1024 * 1024) throw new Error("الحد الأقصى 10 ميجابايت");
+      let body: { fileBase64?: string; mimeType?: string; textContent?: string };
+      if (/\.csv$/i.test(file.name)) {
+        body = { textContent: await file.text() };
+      } else if (/\.xlsx$/i.test(file.name)) {
+        const { Workbook } = await import("exceljs");
+        const workbook = new Workbook();
+        await workbook.xlsx.load(await file.arrayBuffer());
+        const rows: string[] = [];
+        for (const sheet of workbook.worksheets) {
+          if (sheet.rowCount > 10000) throw new Error("الحد الأقصى 10000 صف لكل ورقة");
+          sheet.eachRow(row => rows.push(JSON.stringify(row.values)));
+        }
+        body = { textContent: rows.join("\n") };
+      } else {
+        if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("نوع ملف غير مدعوم");
+        body = { fileBase64: await fileToBase64(file), mimeType: file.type };
+      }
+      if (body.textContent && body.textContent.length > 500000) throw new Error("نص المستند أكبر من الحد المسموح");
+      const { data, error } = await supabase.functions.invoke("extract-maintenance-documents", { body });
 
       if (error) throw error;
 
       if (data?.items && Array.isArray(data.items)) {
-        const mapped = data.items.map((it: any, idx: number) => ({
-          id: `item-${Date.now()}-${idx}`,
-          title: it.title || "طلب صيانة تاريخي",
-          client_name: it.client_name || "",
-          client_phone: it.client_phone || "",
-          location: it.location || "",
-          service_type: it.service_type || "general",
-          total_cost: it.total_cost ? Number(it.total_cost) : null,
-          completed_at: it.completed_at || new Date().toISOString().split("T")[0],
-          description: it.description || "",
+        const mapped = data.items.map((it: Record<string, unknown>, idx: number) => ({
+          id: `${crypto.randomUUID()}-${idx}`,
+          title: typeof it.title === "string" ? it.title : "",
+          client_name: typeof it.client_name === "string" ? it.client_name : "",
+          client_phone: typeof it.client_phone === "string" ? it.client_phone : "",
+          location: typeof it.location === "string" ? it.location : "",
+          service_type: typeof it.service_type === "string" ? it.service_type : "",
+          total_cost: typeof it.total_cost === "number" && Number.isFinite(it.total_cost) && it.total_cost >= 0 ? it.total_cost : null,
+          completed_at: typeof it.completed_at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(it.completed_at) ? it.completed_at : "",
+          description: typeof it.description === "string" ? it.description : "",
         }));
         setItems((prev) => [...prev, ...mapped]);
         toast.success(`تم استخراج ${mapped.length} إذن صيانة بنجاح`);
       }
-    } catch (err: any) {
-      toast.error(`خطأ أثناء معالجة المستند: ${err.message}`);
-    } finally {
-      setLoading(false);
+    } catch (err: unknown) {
+      toast.error(`خطأ أثناء معالجة ${file.name}: ${err instanceof Error ? err.message : "تعذر الاستخراج"}`);
     }
+    }
+    setLoading(false);
   };
 
-  const updateItem = (id: string, field: keyof ExtractedItem, value: any) => {
+  const updateItem = (id: string, field: keyof ExtractedItem, value: ExtractedItem[keyof ExtractedItem]) => {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
   };
 
-  // ترحيل الطلبات الـ 150 دفعة واحدة كتاريخية مكتملة
-  const handleBatchImport = async () => {
-    if (items.length === 0) return;
-    setSaving(true);
-
-    try {
-      // تجهيز الكائنات لجدول maintenance_requests
-      const recordsToInsert = items.map((it) => ({
-        title: it.title,
-        description: it.description,
-        client_name: it.client_name,
-        client_phone: it.client_phone,
-        location: it.location,
-        service_type: it.service_type,
-        estimated_cost: it.total_cost,
-        actual_cost: it.total_cost,
-        status: "completed", // حالة مكتملة
-        workflow_stage: "handover_to_admin", // انتهاء دورة العمل
-        channel: "historical_import", // وسم لتمييزها ومنع التنبيهات
-        created_at: it.completed_at ? new Date(it.completed_at).toISOString() : new Date().toISOString(),
-      }));
-
-      const { error } = await supabase.from("maintenance_requests").insert(recordsToInsert as any);
-      if (error) throw error;
-
-      toast.success(`تم ترحيل ${recordsToInsert.length} طلباً تاريخياً بنجاح`);
-      setItems([]);
-    } catch (err: any) {
-      toast.error(`فشل الترحيل: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
+  // Keep extraction and review available without unverified writes.
+  const exportDraft = () => exportTableCsv(
+    ["العنوان", "العميل", "الهاتف", "الموقع", "التخصص", "التكلفة", "تاريخ الإنجاز", "الوصف"],
+    items.map(it => [it.title, it.client_name, it.client_phone, it.location, it.service_type, it.total_cost === null ? "" : String(it.total_cost), it.completed_at, it.description]),
+    "maintenance-import-review.csv",
+  );
 
   return (
     <div className="container mx-auto p-6 space-y-6" dir="rtl">
@@ -133,7 +120,7 @@ export default function MaintenanceDocumentImport() {
                 id="file-upload"
                 type="file"
                 multiple
-                accept=".pdf,image/*,.xlsx,.csv"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"
                 className="hidden"
                 onChange={handleFileUpload}
                 disabled={loading}
@@ -199,7 +186,7 @@ export default function MaintenanceDocumentImport() {
                             value={item.total_cost ?? ""}
                             onChange={(e) => updateItem(item.id, "total_cost", e.target.value ? Number(e.target.value) : null)}
                             placeholder="غير محدد"
-                            className={`h-8 text-sm ${!item.total_cost ? "border-amber-500 bg-amber-50/20" : ""}`}
+                            className={`h-8 text-sm ${item.total_cost === null ? "border-amber-500 bg-amber-50/20" : ""}`}
                           />
                         </TableCell>
                         <TableCell>
@@ -216,14 +203,13 @@ export default function MaintenanceDocumentImport() {
                 </Table>
               </div>
 
+              <div role="status" className="rounded-md border border-amber-500 p-3 text-sm flex gap-2"><AlertTriangle className="h-5 w-5 shrink-0" />الترحيل النهائي متوقف لحين اعتماد ربط الشركة والفرع والعميل واختبار عدم إرسال الإشعارات. يمكنك مراجعة وتصدير المسودة دون تعديل قاعدة البيانات.</div>
               <div className="flex justify-end gap-3 pt-2">
-                <Button variant="outline" onClick={() => setItems([])} disabled={saving}>
+                <Button variant="outline" onClick={() => setItems([])} disabled={loading}>
                   تفريغ المسودة
                 </Button>
-                <Button onClick={handleBatchImport} disabled={saving} className="gap-2">
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  ترحيل {items.length} طلب إلى قاعدة البيانات كطلبات تاريخية
-                </Button>
+                <Button onClick={exportDraft} disabled={loading} className="gap-2"><Download className="h-4 w-4" />تصدير المسودة للمراجعة</Button>
+                <Button disabled>الترحيل غير متاح بعد</Button>
               </div>
             </div>
           )}

@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import { Navigate } from "react-router-dom";
+import { RoleGuard } from "@/components/admin/RoleGuard";
 
 // Dashboard & Core
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
@@ -52,6 +53,7 @@ const CompanyBranchImport = lazy(
   () => import("@/pages/admin/CompanyBranchImport")
 );
 const DataImport = lazy(() => import("@/pages/admin/DataImport"));
+const MaintenanceDocumentImport = lazy(() => import("@/pages/admin/MaintenanceDocumentImport"));
 const PropertyBulkImport = lazy(
   () => import("@/pages/properties/PropertyBulkImport")
 );
@@ -227,6 +229,7 @@ export const protectedRoutes = [
   { path: "/admin/users", element: <UserManagement />, withLayout: true },
   { path: "/admin/company-branch-import", element: <CompanyBranchImport />, withLayout: true },
   { path: "/admin/data-import", element: <DataImport />, withLayout: true },
+  { path: "/admin/maintenance-import", element: <RoleGuard allowedRoles={["owner", "admin"]}><MaintenanceDocumentImport /></RoleGuard>, withLayout: true },
   { path: "/admin/stores", element: <StoresDirectory />, withLayout: true },
   { path: "/admin/maintenance-archive", element: <MaintenanceArchive />, withLayout: true },
   { path: "/admin/rate-card", element: <RateCard />, withLayout: true },

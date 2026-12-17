@@ -30,6 +30,7 @@ import {
   Receipt,
   Bell
 } from "lucide-react";
+import { useUserRoles } from "@/hooks/useUserRoles";
 import { useModulePermissions } from "@/hooks/useModulePermissions";
 import { useRequestsCounts } from "@/hooks/useRequestsCount";
 import { ModuleAccessDialog } from "./ModuleAccessDialog";
@@ -81,6 +82,7 @@ const allMenuItems = [
   { icon: DollarSign, label: "بطاقة الأسعار", href: "/admin/rate-card", moduleKey: "module_settings" },
   { icon: Building2, label: "دليل المولات", href: "/admin/malls", moduleKey: "module_settings" },
   { icon: Database, label: "استيراد البيانات", href: "/admin/data-import", moduleKey: "module_settings" },
+  { icon: Archive, label: "استيراد أذون الصيانة", href: "/admin/maintenance-import", moduleKey: "module_settings" },
   { icon: Bell, label: "مركز الإشعارات", href: "/dashboard/notification-center", moduleKey: "notification_center" },
   { icon: MessageSquare, label: "قوالب الرسائل", href: "/dashboard/whatsapp/templates", moduleKey: "whatsapp_templates" },
   { icon: MessageSquare, label: "سجل المراسلات", href: "/dashboard/whatsapp/logs", moduleKey: "whatsapp_logs" },
@@ -99,6 +101,8 @@ export function RoleBasedSidebar() {
   const currentPath = location.pathname;
   const { counts } = useRequestsCounts();
   const { isModuleEnabled, loading, userRole } = useModulePermissions();
+  const { isOwner, isAdmin, loading: rolesLoading } = useUserRoles();
+  const canImport = !rolesLoading && (isOwner || isAdmin);
   
   // State for access denied dialog
   const [accessDeniedDialog, setAccessDeniedDialog] = useState({
@@ -110,7 +114,7 @@ export function RoleBasedSidebar() {
 
   // Handle menu item click - check permission before navigation
   const handleMenuClick = (e: React.MouseEvent, item: typeof allMenuItems[0]) => {
-    const hasAccess = isModuleEnabled(item.moduleKey);
+    const hasAccess = item.href === "/admin/maintenance-import" ? canImport : isModuleEnabled(item.moduleKey);
     
     if (!hasAccess) {
       e.preventDefault();
@@ -147,8 +151,8 @@ export function RoleBasedSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {/* Show ALL menu items, not just enabled ones */}
-                {allMenuItems.map((item) => {
-                  const hasAccess = loading ? true : isModuleEnabled(item.moduleKey);
+                {allMenuItems.filter(item => item.href !== "/admin/maintenance-import" || canImport).map((item) => {
+                  const hasAccess = item.href === "/admin/maintenance-import" ? canImport : loading ? true : isModuleEnabled(item.moduleKey);
                   
                   return (
                     <SidebarMenuItem key={item.href}>

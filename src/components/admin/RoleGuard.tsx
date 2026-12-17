@@ -3,7 +3,7 @@ import { useUserRoles } from '@/hooks/useUserRoles';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, ShieldAlert } from 'lucide-react';
 
-type AppRole = 'admin' | 'manager' | 'staff' | 'technician' | 'vendor' | 'customer' | 'dispatcher' | 'finance';
+import type { AppRole } from '@/config/owners';
 
 interface RoleGuardProps {
   children: ReactNode;

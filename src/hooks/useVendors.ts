@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { supabaseLegacy } from '@/integrations/supabase/client';
+import type { Database } from '@/integrations/supabase/types';
 
 export interface Vendor {
   id: string;
@@ -17,8 +17,36 @@ export interface Vendor {
   experience_years?: number;
   profile_image?: string;
   total_jobs?: number;
+  verified_at?: string;
+  total_reviews?: number;
   created_at: string;
   updated_at: string;
+}
+
+type Provider = Database["public"]["Tables"]["service_providers"]["Row"];
+
+// Keep the existing vendor route ID used by maintenance_requests and the read-only
+// compatibility view, while reading authoritative records from service_providers.
+export function mapVendor(p: Provider): Vendor {
+  const source = p.source_data && typeof p.source_data === "object" && !Array.isArray(p.source_data) ? p.source_data : {};
+  return {
+    id: (p.primary_source_type === "vendor" ? p.primary_source_id : p.id) ?? p.id,
+    name: p.display_name ?? "",
+    company_name: p.legal_name ?? undefined,
+    specialization: p.specialization_summary?.split(/,\s*/).filter(Boolean) ?? [],
+    phone: p.phone ?? undefined,
+    email: p.email ?? undefined,
+    address: typeof source.address === "string" ? source.address : undefined,
+    rating: p.rating ?? undefined,
+    status: p.status ?? undefined,
+    unit_rate: p.standard_rate ?? undefined,
+    experience_years: p.experience_years ?? undefined,
+    profile_image: p.profile_image ?? undefined,
+    verified_at: p.verified_at ?? undefined,
+    total_reviews: p.total_reviews ?? undefined,
+    created_at: p.created_at,
+    updated_at: p.updated_at,
+  };
 }
 
 export const useVendors = () => {
@@ -26,71 +54,29 @@ export const useVendors = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchVendors();
-
-    // Subscribe to real-time updates
-    const channel = supabase
-      .channel('vendors-changes')
-      .on('postgres_changes', 
-        { event: '*', schema: 'public', table: 'service_providers' },
-        () => {
-          fetchVendors();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
   const fetchVendors = async () => {
     try {
       setLoading(true);
       setError(null);
-      // RLS policies handle access control - no client-side filtering needed
-      const { data, error } = await supabaseLegacy.from('vendors')
-        .select('*')
-        .order('created_at', { ascending: false }).limit(1000);
-
+      const { data, error } = await supabase.from("service_providers")
+        .select("*").eq("provider_kind", "vendor")
+        .order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
-      setVendors((data || []) as Vendor[]);
+      setVendors((data ?? []).map(mapVendor));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطأ في تحميل البيانات');
+      setError(err && typeof err === "object" && "message" in err ? String(err.message) : "خطأ في تحميل البيانات");
     } finally {
       setLoading(false);
     }
   };
 
-  const addVendor = async (vendorData: Omit<Vendor, 'id' | 'created_at' | 'updated_at'>) => {
-    try {
-      const { data, error } = await supabaseLegacy.from('vendors')
-        .insert([vendorData])
-        .select()
-        .maybeSingle();
+  useEffect(() => {
+    void fetchVendors();
+    const channel = supabase.channel("vendors-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "service_providers" }, () => void fetchVendors())
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, []);
 
-      if (error) throw error;
-      return { success: true, data };
-    } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : 'خطأ في إضافة المورد' };
-    }
-  };
-
-  const updateVendor = async (id: string, updates: Partial<Vendor>) => {
-    try {
-      const { data, error } = await supabaseLegacy.from('vendors')
-        .update(updates)
-        .eq('id', id)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return { success: true, data };
-    } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : 'خطأ في تحديث المورد' };
-    }
-  };
-
-  return { vendors, loading, error, addVendor, updateVendor, refetch: fetchVendors };
+  return { vendors, loading, error, refetch: fetchVendors };
 };
