@@ -5,6 +5,10 @@ import {
   handleAppointmentButton,
   handleFlowDecisionPayload,
 } from "../_shared/core/agent-dialog.ts";
+import {
+  captureClickToWhatsAppAttribution,
+  linkRecentAttributionToRequest,
+} from "../_shared/whatsapp-conversion-attribution.ts";
 
 /**
  * WhatsApp Webhook - UberFix (v2 - AI-Powered)
@@ -240,6 +244,9 @@ async function executeTool(name: string, args: Record<string, unknown>, senderPh
         .select('id, title').single();
 
       if (error) return JSON.stringify({ success: false, error: error.message });
+
+      // Link a recent Click-to-WhatsApp attribution using a one-way phone hash.
+      await linkRecentAttributionToRequest(supabase, newReq.id, senderPhone);
 
       // Update conversation state
       await upsertConversation(senderPhone, {
@@ -507,6 +514,16 @@ serve(async (req) => {
             const timestamp = message.timestamp;
             const contact = (value.contacts || []).find((c: {wa_id: string}) => c.wa_id === from);
             const senderName = contact?.profile?.name || 'عميل';
+
+            // Capture only the ad click identifier and a one-way phone hash; never save chat text here.
+            if (typeof from === 'string' && typeof messageId === 'string') {
+              await captureClickToWhatsAppAttribution(supabase, {
+                message,
+                phone: from,
+                wabaId: String(entry.id || Deno.env.get('WHATSAPP_BUSINESS_ACCOUNT_ID') || ''),
+                phoneNumberId: String(value.metadata?.phone_number_id || PHONE_NUMBER_ID || ''),
+              });
+            }
 
             console.log(`📩 Incoming WhatsApp message: type=${messageType}`);
 

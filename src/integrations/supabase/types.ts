@@ -8429,6 +8429,247 @@ export type Database = {
           },
         ]
       }
+      whatsapp_conversion_attributions: {
+        Row: {
+          captured_at: string
+          consent_at: string | null
+          consent_evidence_hash: string | null
+          consent_message_id: string | null
+          consent_status: string
+          contact_phone_hash: string
+          created_at: string
+          ctwa_clid: string
+          expires_at: string
+          first_message_id: string
+          id: string
+          phone_number_id: string
+          request_id: string | null
+          source_ad_id: string | null
+          updated_at: string
+          waba_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          captured_at?: string
+          consent_at?: string | null
+          consent_evidence_hash?: string | null
+          consent_message_id?: string | null
+          consent_status?: string
+          contact_phone_hash: string
+          created_at?: string
+          ctwa_clid: string
+          expires_at?: string
+          first_message_id: string
+          id?: string
+          phone_number_id: string
+          request_id?: string | null
+          source_ad_id?: string | null
+          updated_at?: string
+          waba_id: string
+        }
+        Update: {
+          captured_at?: string
+          consent_at?: string | null
+          consent_evidence_hash?: string | null
+          consent_message_id?: string | null
+          consent_status?: string
+          contact_phone_hash?: string
+          created_at?: string
+          ctwa_clid?: string
+          expires_at?: string
+          first_message_id?: string
+          id?: string
+          phone_number_id?: string
+          request_id?: string | null
+          source_ad_id?: string | null
+          updated_at?: string
+          waba_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_conversion_attributions_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "maintenance_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_attributions_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "v_completed_requests_dashboard"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_attributions_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "v_maintenance_mirror"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_attributions_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "v_maintenance_requests_full"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_attributions_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "v_sla_dashboard"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_conversion_config: {
+        Row: {
+          created_at: string
+          dataset_id: string | null
+          enabled: boolean
+          id: string
+          mode: string
+          permission_verified: boolean
+          production_approved: boolean
+          test_event_code: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          dataset_id?: string | null
+          enabled?: boolean
+          id?: string
+          mode?: string
+          permission_verified?: boolean
+          production_approved?: boolean
+          test_event_code?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          dataset_id?: string | null
+          enabled?: boolean
+          id?: string
+          mode?: string
+          permission_verified?: boolean
+          production_approved?: boolean
+          test_event_code?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      whatsapp_conversion_events: {
+        Row: {
+          attempts: number
+          attribution_id: string | null
+          created_at: string
+          custom_data: NonNullable<Json>
+          error_message: string | null
+          event_id: string
+          event_name: string
+          event_time: string
+          id: string
+          maintenance_request_id: string | null
+          next_retry_at: string | null
+          response_code: number | null
+          response_reference: string | null
+          sent_at: string | null
+          source_id: string
+          source_type: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          attribution_id?: string | null
+          created_at?: string
+          custom_data?: NonNullable<Json>
+          error_message?: string | null
+          event_id?: string
+          event_name: string
+          event_time: string
+          id?: string
+          maintenance_request_id?: string | null
+          next_retry_at?: string | null
+          response_code?: number | null
+          response_reference?: string | null
+          sent_at?: string | null
+          source_id: string
+          source_type: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          attribution_id?: string | null
+          created_at?: string
+          custom_data?: NonNullable<Json>
+          error_message?: string | null
+          event_id?: string
+          event_name?: string
+          event_time?: string
+          id?: string
+          maintenance_request_id?: string | null
+          next_retry_at?: string | null
+          response_code?: number | null
+          response_reference?: string | null
+          sent_at?: string | null
+          source_id?: string
+          source_type?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_conversion_events_attribution_id_fkey"
+            columns: ["attribution_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_conversion_attributions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_events_maintenance_request_id_fkey"
+            columns: ["maintenance_request_id"]
+            isOneToOne: false
+            referencedRelation: "maintenance_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_events_maintenance_request_id_fkey"
+            columns: ["maintenance_request_id"]
+            isOneToOne: false
+            referencedRelation: "v_completed_requests_dashboard"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_events_maintenance_request_id_fkey"
+            columns: ["maintenance_request_id"]
+            isOneToOne: false
+            referencedRelation: "v_maintenance_mirror"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_events_maintenance_request_id_fkey"
+            columns: ["maintenance_request_id"]
+            isOneToOne: false
+            referencedRelation: "v_maintenance_requests_full"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversion_events_maintenance_request_id_fkey"
+            columns: ["maintenance_request_id"]
+            isOneToOne: false
+            referencedRelation: "v_sla_dashboard"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       whatsapp_media_storage: {
         Row: {
           caption: string | null
@@ -11945,6 +12186,17 @@ export type Database = {
       fn_derived_request_status: {
         Args: { p_stage: Database["public"]["Enums"]["workflow_stage_t"] }
         Returns: Database["public"]["Enums"]["request_status_canonical"]
+      }
+      fn_enqueue_whatsapp_conversion_event: {
+        Args: {
+          p_custom_data?: Json
+          p_event_name: string
+          p_event_time: string
+          p_request_id: string
+          p_source_id: string
+          p_source_type: string
+        }
+        Returns: string
       }
       fn_enqueue_whatsapp_for_stage: {
         Args: {

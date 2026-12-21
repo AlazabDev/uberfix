@@ -143,6 +143,7 @@ const UsersPage = lazy(() => import("@/pages/UsersPage"));
 const ModuleSettings = lazy(() => import("@/pages/admin/ModuleSettings"));
 const AuditReport = lazy(() => import("@/pages/admin/AuditReport"));
 const ApiGatewayPortal = lazy(() => import("@/pages/admin/ApiGatewayPortal"));
+const WhatsAppConversionEvents = lazy(() => import("@/pages/admin/WhatsAppConversionEvents"));
 const MaintenanceGateway = lazy(() => import("@/pages/gateway/MaintenanceGateway"));
 const MaintenanceOverview = lazy(() => import("@/pages/maintenance/MaintenanceOverview"));
 
@@ -235,6 +236,7 @@ export const protectedRoutes = [
   { path: "/admin/module-settings", element: <ModuleSettings />, withLayout: true },
   { path: "/admin/audit-report", element: <AuditReport />, withLayout: true },
   { path: "/admin/api-gateway", element: <ApiGatewayPortal />, withLayout: true },
+  { path: "/admin/whatsapp-conversions", element: <WhatsAppConversionEvents />, withLayout: true },
   { path: "/users", element: <UsersPage />, withLayout: true },
   { path: "/admin-control-center", element: <AdminControlCenter />, withLayout: true },
 
