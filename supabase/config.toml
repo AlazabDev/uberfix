@@ -148,3 +148,7 @@ verify_jwt = false
 [functions.whatsapp-conversions]
 verify_jwt = false
 # Access is verified with the caller's session and owner/admin role in the function.
+
+[functions.environment-health]
+verify_jwt = false
+# Authenticate the caller and enforce owner/admin via user_roles inside the function.

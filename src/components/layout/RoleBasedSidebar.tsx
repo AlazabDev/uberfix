@@ -71,6 +71,7 @@ const allMenuItems = [
   
   // Owner/Admin only
   { icon: PlayCircle, label: "اختبار النظام", href: "/testing", moduleKey: "testing" },
+  { icon: Activity, label: "فحص البيئة والاتصالات", href: "/admin/environment-health", moduleKey: "testing" },
   { icon: BarChart3, label: "تقرير الإنتاج", href: "/reports/production", moduleKey: "production_report" },
   { icon: Clock, label: "لوحة SLA", href: "/reports/sla", moduleKey: "sla_dashboard" },
   { icon: Activity, label: "مراقب الإنتاج", href: "/production-monitor", moduleKey: "production_monitor" },
@@ -100,7 +101,7 @@ export function RoleBasedSidebar() {
   const navigate = useNavigate();
   const currentPath = location.pathname;
   const { counts } = useRequestsCounts();
-  const { isModuleEnabled, loading, userRole } = useModulePermissions();
+  const { isModuleEnabled, loading, userRole, canManageEnvironment } = useModulePermissions();
   
   // State for access denied dialog
   const [accessDeniedDialog, setAccessDeniedDialog] = useState({
@@ -112,7 +113,7 @@ export function RoleBasedSidebar() {
 
   // Handle menu item click - check permission before navigation
   const handleMenuClick = (e: React.MouseEvent, item: typeof allMenuItems[0]) => {
-    const hasAccess = isModuleEnabled(item.moduleKey);
+    const hasAccess = item.href === "/admin/environment-health" ? canManageEnvironment : isModuleEnabled(item.moduleKey);
     
     if (!hasAccess) {
       e.preventDefault();
@@ -149,8 +150,8 @@ export function RoleBasedSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {/* Show ALL menu items, not just enabled ones */}
-                {allMenuItems.map((item) => {
-                  const hasAccess = loading ? true : isModuleEnabled(item.moduleKey);
+                {allMenuItems.filter(item => item.href !== "/admin/environment-health" || (!loading && canManageEnvironment)).map((item) => {
+                  const hasAccess = item.href === "/admin/environment-health" ? canManageEnvironment : loading ? true : isModuleEnabled(item.moduleKey);
                   
                   return (
                     <SidebarMenuItem key={item.href}>
