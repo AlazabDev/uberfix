@@ -10,3 +10,4 @@
 - User-triggered outbound email, SMS, and WhatsApp share saved-contact checks; trusted service-role workflows remain server-only.
 - Property QR detail links use authenticated issuance and domain-separated HMAC tokens; legacy links retain request submission without exposing property details.
 - Payment links require verified customer ownership or finance authorization, and API consumers remain pinned to their company and branch.
+- WhatsApp conversion events use a dedicated Edge Function and service-role-only tables; eligible attribution and explicit consent gate every send.

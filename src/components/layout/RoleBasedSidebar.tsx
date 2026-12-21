@@ -28,7 +28,8 @@ import {
   Archive,
   Database,
   Receipt,
-  Bell
+  Bell,
+  Send
 } from "lucide-react";
 import { useUserRoles } from "@/hooks/useUserRoles";
 import { useModulePermissions } from "@/hooks/useModulePermissions";
@@ -71,6 +72,7 @@ const allMenuItems = [
   
   // Owner/Admin only
   { icon: PlayCircle, label: "اختبار النظام", href: "/testing", moduleKey: "testing" },
+  { icon: Activity, label: "فحص البيئة والاتصالات", href: "/admin/environment-health", moduleKey: "testing" },
   { icon: BarChart3, label: "تقرير الإنتاج", href: "/reports/production", moduleKey: "production_report" },
   { icon: Clock, label: "لوحة SLA", href: "/reports/sla", moduleKey: "sla_dashboard" },
   { icon: Activity, label: "مراقب الإنتاج", href: "/production-monitor", moduleKey: "production_monitor" },
@@ -86,6 +88,7 @@ const allMenuItems = [
   { icon: Bell, label: "مركز الإشعارات", href: "/dashboard/notification-center", moduleKey: "notification_center" },
   { icon: MessageSquare, label: "قوالب الرسائل", href: "/dashboard/whatsapp/templates", moduleKey: "whatsapp_templates" },
   { icon: MessageSquare, label: "سجل المراسلات", href: "/dashboard/whatsapp/logs", moduleKey: "whatsapp_logs" },
+  { icon: Send, label: "تحويلات واتساب إلى Meta", href: "/admin/whatsapp-conversions", moduleKey: "whatsapp_logs" },
   
   // Technician specific
   { icon: Home, label: "لوحة الفني", href: "/technicians/dashboard", moduleKey: "technician_dashboard" },
