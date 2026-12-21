@@ -33,8 +33,8 @@ jobs:
         id: install
         run: npm ci
 
-      - name: Audit dependencies (fail on critical)
-        run: npm audit --audit-level=critical --omit=dev
+      - name: Audit all dependencies (fail on critical)
+        run: npm audit --audit-level=critical
 
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

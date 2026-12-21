@@ -9,7 +9,7 @@
 ## التحقق والبناء
 ```bash
 npm ci
-npm audit --audit-level=critical --omit=dev
+npm audit --audit-level=critical
 npm run check
 npm run test:unit
 npm run build
