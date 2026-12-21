@@ -145,10 +145,6 @@ verify_jwt = false
 verify_jwt = false
 # Universal AI Connector — the MCP SDK validates OAuth 2.1 tokens itself.
 
-[functions.whatsapp-conversions]
+[functions.extract-maintenance-documents]
 verify_jwt = false
-# Access is verified with the caller's session and owner/admin role in the function.
-
-[functions.environment-health]
-verify_jwt = false
-# Authenticate the caller and enforce owner/admin via user_roles inside the function.
+# Validates caller JWT with Auth and checks owner/admin via caller-session RPC before extraction.

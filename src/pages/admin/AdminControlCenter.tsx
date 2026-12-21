@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { RoleGuard } from '@/components/admin/RoleGuard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -32,6 +33,7 @@ export default function AdminControlCenter() {
           </p>
         </div>
 
+        <Link to="/admin/maintenance-import" className="inline-flex mb-6 rounded-md bg-primary text-primary-foreground px-4 py-2">استيراد أذون الصيانة التاريخية</Link>
         {/* Warning Alert */}
         <Card className="mb-6 border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
           <CardContent className="pt-6">

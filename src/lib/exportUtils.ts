@@ -13,7 +13,9 @@ function escapeHtml(value: unknown): string {
 
 export function neutralizeSpreadsheetFormula(value: unknown): string {
   const text = String(value ?? '');
-  return /^[\s\u0000-\u001f\uFEFF]*[=+@\-]/.test(text) ? `'${text}` : text;
+  let offset = 0;
+  while (offset < text.length && (text.charCodeAt(offset) <= 31 || /\s/.test(text[offset]))) offset++;
+  return /^[=+@-]/.test(text.slice(offset)) ? `'${text}` : text;
 }
 
 /**
