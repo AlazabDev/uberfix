@@ -13,8 +13,10 @@ const SUPPORTED_EVENTS = new Set([
 ]);
 const EVENT_STATUSES = new Set(["pending", "processing", "sent", "failed", "skipped"]);
 const ALLOWED_ROLES = new Set(["owner", "admin"]);
-const GRAPH_API_VERSION = "v25.0";
+const GRAPH_API_VERSION = "v27.0";
 const MAX_BODY_BYTES = 16_384;
+// Test Events are paused until the owner selects a destination with acceptable measurement impact.
+const TEST_EVENT_DELIVERY_AUTHORIZED = false;
 
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -57,6 +59,10 @@ function isEventStillEligible(eventTime: string, attribution: Record<string, unk
   const expiresAt = Date.parse(String(attribution.expires_at ?? ""));
   const consentAt = Date.parse(String(attribution.consent_at ?? ""));
   return attribution.consent_status === "granted"
+    && typeof attribution.consent_message_id === "string"
+    && attribution.consent_message_id.length > 0
+    && typeof attribution.consent_evidence_hash === "string"
+    && attribution.consent_evidence_hash.length > 0
     && Number.isFinite(consentAt)
     && Number.isFinite(time)
     && Number.isFinite(expiresAt)
@@ -184,6 +190,7 @@ Deno.serve(async (req) => {
         enabled: false,
         mode: "disabled",
         production_approved: false,
+        permission_verified: false,
         updated_by: authData.user.id,
         updated_at: new Date().toISOString(),
       });
@@ -229,7 +236,7 @@ Deno.serve(async (req) => {
         return json({ error: "Only consented failed events can be requeued." }, 409);
       }
       const { data: attribution } = await admin.from("whatsapp_conversion_attributions")
-        .select("consent_status,consent_at,expires_at")
+        .select("consent_status,consent_at,consent_message_id,consent_evidence_hash,expires_at")
         .eq("id", event.attribution_id).maybeSingle();
       if (!attribution || !isEventStillEligible(event.event_time, attribution)) {
         await admin.from("whatsapp_conversion_events").update({
@@ -251,6 +258,9 @@ Deno.serve(async (req) => {
     }
 
     if (action.action === "send_test_event") {
+      if (!TEST_EVENT_DELIVERY_AUTHORIZED) {
+        return json({ error: "Meta event delivery is paused until a test destination is approved." }, 409);
+      }
       if (config.mode !== "test" || config.enabled !== true || !config.test_event_code || !config.dataset_id) {
         return json({ error: "Test mode is not enabled or configured." }, 409);
       }
@@ -260,7 +270,7 @@ Deno.serve(async (req) => {
 
       const { data: event, error: eventError } = await admin
         .from("whatsapp_conversion_events")
-        .select("id,event_id,event_name,event_time,custom_data,status,attribution_id")
+        .select("id,event_id,event_name,event_time,custom_data,status,attribution_id,attempts")
         .eq("id", action.eventId)
         .maybeSingle();
       if (eventError || !event) return json({ error: "Event not found" }, 404);
@@ -269,7 +279,7 @@ Deno.serve(async (req) => {
       }
       const { data: attribution, error: attributionError } = await admin
         .from("whatsapp_conversion_attributions")
-        .select("waba_id,ctwa_clid,consent_status,consent_at,expires_at")
+        .select("waba_id,ctwa_clid,consent_status,consent_at,consent_message_id,consent_evidence_hash,expires_at")
         .eq("id", event.attribution_id)
         .maybeSingle();
       if (attributionError || !attribution) return json({ error: "Attribution not found" }, 404);
@@ -315,6 +325,8 @@ Deno.serve(async (req) => {
           response_code: null,
           response_reference: null,
           error_message: "test_connection_failed",
+          status: "failed",
+          attempts: (event.attempts ?? 0) + 1,
           updated_at: new Date().toISOString(),
         }).eq("id", event.id);
         return json({ error: "Could not reach Meta; the real event remains pending." }, 502);
@@ -325,7 +337,7 @@ Deno.serve(async (req) => {
       const accepted = response.ok && receivedCount > 0;
       const providerError = safeProviderMessage(responsePayload);
       const error = accepted ? null : response.ok && messages.length
-        ? String(messages[0]).slice(0, 240)
+        ? "Meta reported an event validation warning; inspect the test result in Events Manager."
         : providerError;
       const fbtraceId = typeof responsePayload.fbtrace_id === "string"
         ? responsePayload.fbtrace_id.slice(0, 120)
@@ -335,6 +347,8 @@ Deno.serve(async (req) => {
         response_code: response.status,
         response_reference: fbtraceId,
         error_message: error,
+        status: accepted ? "pending" : "failed",
+        attempts: (event.attempts ?? 0) + 1,
         updated_at: new Date().toISOString(),
       }).eq("id", event.id);
       if (accepted) {

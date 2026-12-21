@@ -1,5 +1,7 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export type WhatsAppConversionConsent = "granted" | "denied";
+
 export function normalizePhoneForAttribution(phone: string): string {
   let digits = phone.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
@@ -9,11 +11,25 @@ export function normalizePhoneForAttribution(phone: string): string {
   return digits;
 }
 
-export async function hashPhoneForAttribution(phone: string): Promise<string> {
-  const normalized = normalizePhoneForAttribution(phone);
-  if (!normalized) return "";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
+async function hmacHex(message: string, secret: string): Promise<string> {
+  if (!message || !secret) return "";
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function hashPhoneForAttribution(
+  phone: string,
+  secret = Deno.env.get("META_CONVERSION_PHONE_HASH_SECRET") ?? "",
+): Promise<string> {
+  const normalized = normalizePhoneForAttribution(phone);
+  return hmacHex(normalized, secret);
 }
 
 export function extractClickToWhatsAppAttribution(message: unknown): {
@@ -111,6 +127,76 @@ export async function linkRecentAttributionToRequest(
 
   if (error) {
     console.error("WhatsApp click attribution could not be linked to the request");
+    return false;
+  }
+  return true;
+}
+
+function normalizeConsentText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function classifyWhatsAppConversionConsent(text: string): WhatsAppConversionConsent | null {
+  const normalized = normalizeConsentText(text);
+  const mentionsMeta = /(^|\s)(meta|ميتا)(\s|$)/u.test(normalized);
+  const mentionsDataOrEvents = /(بيانات|احداث|حدث|تحويل|conversion|event)/u.test(normalized);
+  const mentionsSharing = /(مشارك|ارسال|افصاح|share|sharing|send|sending)/u.test(normalized);
+  if (!mentionsMeta || !mentionsDataOrEvents || !mentionsSharing) return null;
+
+  const denial = /(لا اوافق|مش موافق|غير موافق|ارفض|لا اسمح|لا اقبل|لا اريد|لا ترغب|do not consent|don t consent|i do not agree|i disagree|opt out)/u.test(normalized);
+  if (denial) return "denied";
+
+  const affirmative = /(اوافق|موافق|موافقه|اقبل|اسمح|نعم|agree|consent|opt in)/u.test(normalized);
+  return affirmative ? "granted" : null;
+}
+
+export async function recordWhatsAppConversionConsent(
+  admin: any,
+  input: { phone: string; messageId: string; messageText: string; consent: WhatsAppConversionConsent },
+): Promise<boolean> {
+  const phoneHash = await hashPhoneForAttribution(input.phone);
+  const normalizedEvidence = normalizeConsentText(input.messageText);
+  if (!phoneHash || !input.messageId || !normalizedEvidence) return false;
+  const evidenceHash = await hmacHex(
+    normalizedEvidence,
+    Deno.env.get("META_CONVERSION_PHONE_HASH_SECRET") ?? "",
+  );
+  if (!evidenceHash) return false;
+  const now = new Date().toISOString();
+
+  const { data: attribution, error: lookupError } = await admin
+    .from("whatsapp_conversion_attributions")
+    .select("id")
+    .eq("contact_phone_hash", phoneHash)
+    .gt("expires_at", now)
+    .order("captured_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (lookupError || !attribution?.id) return false;
+  const { error } = await admin
+    .from("whatsapp_conversion_attributions")
+    .update({
+      consent_status: input.consent,
+      consent_at: input.consent === "granted" ? now : null,
+      consent_message_id: input.messageId.slice(0, 255),
+      consent_evidence_hash: evidenceHash,
+      updated_at: now,
+    })
+    .eq("id", attribution.id);
+
+  if (error) {
+    console.error("WhatsApp conversion consent could not be recorded");
     return false;
   }
   return true;

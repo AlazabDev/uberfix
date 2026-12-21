@@ -11,6 +11,12 @@ export const META_BUSINESS_MESSAGING_EVENTS = [
 export type MetaBusinessMessagingEvent =
   (typeof META_BUSINESS_MESSAGING_EVENTS)[number];
 
+export const WHATSAPP_CONSENT_NOTICE_AR =
+  "لتحسين قياس أداء إعلانات واتساب، هل توافق على مشاركة بيانات حدث التحويل لهذه المحادثة مع Meta؟ لن نرسل نص المحادثة أو رقم هاتفك ضمن حدث التحويل. يمكنك الرفض بكتابة: لا أوافق على مشاركة بيانات حدث واتساب مع Meta.";
+
+export const WHATSAPP_CONSENT_REPLY_AR =
+  "أوافق على مشاركة بيانات حدث واتساب مع Meta لتحسين قياس أداء الإعلانات.";
+
 export const WHATSAPP_STAGE_EVENT: Record<string, MetaBusinessMessagingEvent> = {
   submitted: "LeadSubmitted",
   triaged: "QualifiedLead",

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { CheckCircle2, CircleAlert, LoaderCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert, Copy, LoaderCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
   isMetaBusinessMessagingEvent,
   META_EVENT_LABELS,
   type MetaBusinessMessagingEvent,
+  WHATSAPP_CONSENT_NOTICE_AR,
 } from "@/lib/whatsappConversion";
 
 type ConversionConfig = {
@@ -94,7 +95,6 @@ export default function WhatsAppConversionEvents() {
   const queryClient = useQueryClient();
   const [datasetId, setDatasetId] = useState("");
   const [testEventCode, setTestEventCode] = useState("");
-  const [pendingEventId, setPendingEventId] = useState<string | null>(null);
   const statusFilter = searchParams.get("status") || "all";
   const eventFilter = searchParams.get("event") || "all";
   const fromFilter = searchParams.get("from") || "";
@@ -138,17 +138,6 @@ export default function WhatsAppConversionEvents() {
       await refresh();
     },
     onError: (error: Error) => toast.error(error.message),
-  });
-
-  const sendTestEvent = useMutation({
-    mutationFn: (eventId: string) => callConversions({ action: "send_test_event", eventId }),
-    onMutate: (eventId) => setPendingEventId(eventId),
-    onSuccess: async (result: { message?: string; testAccepted?: boolean }) => {
-      toast.success(result.message || (result.testAccepted ? "قبلت Meta حدث الاختبار" : "اكتمل اختبار Meta"));
-      await refresh();
-    },
-    onError: (error: Error) => toast.error(error.message),
-    onSettled: () => setPendingEventId(null),
   });
 
   const requeueEvent = useMutation({
@@ -202,8 +191,28 @@ export default function WhatsAppConversionEvents() {
       <Alert className="border-amber-500/30 bg-amber-500/5">
         <ShieldCheck className="h-4 w-4 text-amber-600" />
         <AlertTitle>حماية الإرسال مفعّلة</AlertTitle>
-        <AlertDescription>الإنتاج معطّل دائمًا في هذه النسخة. الاختبار يرسل حدثًا مؤهلًا إلى رمز Test Events فقط، ولا يُعد دليلًا على الإسناد الإنتاجي. لا يظهر أي حدث للاختبار دون موافقة عميل موثقة.</AlertDescription>
+        <AlertDescription>الإنتاج متوقف، وإرسال الاختبار متوقف مؤقتًا. توضح Meta أن الحدث الذي يحمل رمز Test Events قد يظل مستخدمًا في القياس والاستهداف؛ سنفتح الإرسال بعد تحديد وجهة الاختبار. لا يظهر أي حدث دون موافقة عميل موثقة، والموافقة العامة على الخدمة أو الموعد لا تكفي.</AlertDescription>
       </Alert>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>نص توضيح الموافقة للعميل</CardTitle>
+          <CardDescription>يُرسله الموظف داخل المحادثة قبل مشاركة أي حدث. لا ترسل UberFix هذا النص تلقائيًا.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="rounded-lg bg-muted/50 p-4 text-sm leading-7">{WHATSAPP_CONSENT_NOTICE_AR}</p>
+          <Button variant="outline" size="sm" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(WHATSAPP_CONSENT_NOTICE_AR);
+              toast.success("تم نسخ نص الموافقة");
+            } catch {
+              toast.error("تعذر نسخ النص من هذا المتصفح");
+            }
+          }}>
+            <Copy className="ms-2 h-4 w-4" />نسخ نص الموافقة
+          </Button>
+        </CardContent>
+      </Card>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="ملخص حالات الأحداث">
         {["pending", "processing", "sent", "failed", "skipped"].map((status) => (
@@ -238,7 +247,7 @@ export default function WhatsAppConversionEvents() {
             </Button>
             <div className="flex items-center gap-3 rounded-lg border px-4 py-2">
               <Switch id="test-mode" checked={config?.mode === "test" && config.enabled} onCheckedChange={(checked) => toggleTestMode.mutate(checked)} disabled={toggleTestMode.isPending} />
-              <Label htmlFor="test-mode" className="cursor-pointer">السماح بإرسال أحداث إلى Test Events فقط</Label>
+              <Label htmlFor="test-mode" className="cursor-pointer">تفعيل إعداد الاختبار (الإرسال متوقف)</Label>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
@@ -282,7 +291,6 @@ export default function WhatsAppConversionEvents() {
               {events.map((event) => {
                 const knownEvent = isMetaBusinessMessagingEvent(event.event_name);
                 const label = knownEvent ? META_EVENT_LABELS[event.event_name as MetaBusinessMessagingEvent] : event.event_name;
-                const isSendingTest = pendingEventId === event.id && sendTestEvent.isPending;
                 return (
                   <article key={event.id} className="rounded-xl border p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -294,16 +302,11 @@ export default function WhatsAppConversionEvents() {
                         </div>
                         <p className="text-xs text-muted-foreground">وقت الحدث: {formatDate(event.event_time)} · أُنشئ: {formatDate(event.created_at)}</p>
                         {event.maintenance_request_id && <p className="text-xs text-muted-foreground">مرجع الطلب: <span dir="ltr">{event.maintenance_request_id}</span></p>}
+                        {event.attempts > 0 && <p className="text-xs text-muted-foreground">محاولات الاختبار: {event.attempts}</p>}
                         {event.error_message && <p className="max-w-3xl break-words text-xs text-destructive">{event.error_message}</p>}
-                        {event.response_code && <p className="text-xs text-muted-foreground">استجابة Meta: {event.response_code}{event.response_reference ? ` · ${event.response_reference}` : ""}</p>}
+                        {event.response_code && <p className="text-xs text-muted-foreground">آخر اختبار Meta فقط: {event.response_code}{event.response_reference ? ` · ${event.response_reference}` : ""}</p>}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {event.status === "pending" && config?.mode === "test" && config.enabled && (
-                          <Button size="sm" variant="outline" disabled={sendTestEvent.isPending} onClick={() => sendTestEvent.mutate(event.id)}>
-                            {isSendingTest ? <LoaderCircle className="ms-2 h-4 w-4 animate-spin" /> : <Send className="ms-2 h-4 w-4" />}
-                            إرسال إلى Test Events
-                          </Button>
-                        )}
                         {event.status === "failed" && (
                           <Button size="sm" variant="outline" disabled={requeueEvent.isPending} onClick={() => requeueEvent.mutate(event.id)}>
                             <RefreshCw className="ms-2 h-4 w-4" />إعادة إلى قائمة الاختبار

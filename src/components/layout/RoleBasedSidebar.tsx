@@ -28,8 +28,8 @@ import {
   Archive,
   Database,
   Receipt,
-  Bell
-  ,Send
+  Bell,
+  Send
 } from "lucide-react";
 import { useModulePermissions } from "@/hooks/useModulePermissions";
 import { useRequestsCounts } from "@/hooks/useRequestsCount";

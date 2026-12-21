@@ -7,7 +7,9 @@ import {
 } from "../_shared/core/agent-dialog.ts";
 import {
   captureClickToWhatsAppAttribution,
+  classifyWhatsAppConversionConsent,
   linkRecentAttributionToRequest,
+  recordWhatsAppConversionConsent,
 } from "../_shared/whatsapp-conversion-attribution.ts";
 
 /**
@@ -543,6 +545,25 @@ serve(async (req) => {
                 else if (message.interactive?.type === 'nfm_reply') content = message.interactive.nfm_reply?.response_json || 'رد نموذج';
                 break;
               default: content = `[${messageType}]`;
+            }
+
+            const conversionConsent = messageType === 'text' && content
+              ? classifyWhatsAppConversionConsent(content)
+              : null;
+            if (conversionConsent && typeof from === 'string' && typeof messageId === 'string') {
+              const recorded = await recordWhatsAppConversionConsent(supabase, {
+                phone: from,
+                messageId,
+                messageText: content,
+                consent: conversionConsent,
+              });
+              if (recorded) {
+                const acknowledgement = conversionConsent === 'granted'
+                  ? 'تم تسجيل موافقتك الصريحة على مشاركة بيانات حدث التحويل المرتبط بإعلان واتساب مع Meta. لن نشارك نص محادثتك أو رقم هاتفك ضمن حدث التحويل.'
+                  : 'تم تسجيل رفضك لمشاركة بيانات حدث التحويل مع Meta. لن تُرسل أحداث هذه الإحالة.';
+                await sendWhatsAppMessage(from, acknowledgement);
+                continue;
+              }
             }
 
             // Save incoming message
