@@ -8,7 +8,7 @@ This package documents UberFix's implementation and review status for Meta's `wh
 - Eligible events are created only for maintenance requests marked as WhatsApp-originated, linked to a captured Click-to-WhatsApp attribution, and supported by the Business Messaging event list.
 - The event queue has database idempotency and records payment purchases only after the payment transaction is `paid` with a `paid_at` timestamp.
 - Customer consent is mandatory. Only a clear WhatsApp text explicitly agreeing to share conversion-event data with Meta is accepted; a generic yes is insufficient. Consent text itself is not copied into the conversion record.
-- Production delivery remains disabled. Test-event delivery is paused until the owner selects an approved test destination because Meta says `test_event_code` events are not dropped from event processing.
+- Production delivery remains disabled. The owner selected the current dataset for manual Test Events and accepted the possible measurement impact; no test event is sent automatically.
 - No production event has been sent and no successful Meta response is claimed by this document.
 
 ## Reviewer route

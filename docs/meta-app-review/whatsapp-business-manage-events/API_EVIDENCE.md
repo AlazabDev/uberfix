@@ -4,7 +4,7 @@
 
 No request has been sent to Meta from this integration, so no HTTP response, `fbtrace_id`, or Events Manager result is available yet.
 
-Meta's general Test Events documentation says `test_event_code` is for testing but those events are not dropped from event processing. The app therefore blocks outbound test requests until the owner chooses a destination that will not affect production campaigns: [Test Events documentation](https://developers.facebook.com/documentation/ads-commerce/conversions-api/using-the-api).
+Meta's general Test Events documentation says `test_event_code` is for testing but those events are not dropped from event processing. The owner selected the current dataset and accepted the possible measurement impact; no event has been sent yet: [Test Events documentation](https://developers.facebook.com/documentation/ads-commerce/conversions-api/using-the-api).
 
 ## Evidence to collect after setup
 

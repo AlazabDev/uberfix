@@ -95,6 +95,7 @@ export default function WhatsAppConversionEvents() {
   const queryClient = useQueryClient();
   const [datasetId, setDatasetId] = useState("");
   const [testEventCode, setTestEventCode] = useState("");
+  const [pendingEventId, setPendingEventId] = useState<string | null>(null);
   const statusFilter = searchParams.get("status") || "all";
   const eventFilter = searchParams.get("event") || "all";
   const fromFilter = searchParams.get("from") || "";
@@ -138,6 +139,17 @@ export default function WhatsAppConversionEvents() {
       await refresh();
     },
     onError: (error: Error) => toast.error(error.message),
+  });
+
+  const sendTestEvent = useMutation({
+    mutationFn: (eventId: string) => callConversions<{ message?: string; testAccepted?: boolean }>({ action: "send_test_event", eventId }),
+    onMutate: (eventId) => setPendingEventId(eventId),
+    onSuccess: async (result) => {
+      toast.success(result.message || (result.testAccepted ? "قبلت Meta حدث الاختبار" : "اكتمل اختبار Meta"));
+      await refresh();
+    },
+    onError: (error: Error) => toast.error(error.message),
+    onSettled: () => setPendingEventId(null),
   });
 
   const requeueEvent = useMutation({
@@ -191,7 +203,7 @@ export default function WhatsAppConversionEvents() {
       <Alert className="border-amber-500/30 bg-amber-500/5">
         <ShieldCheck className="h-4 w-4 text-amber-600" />
         <AlertTitle>حماية الإرسال مفعّلة</AlertTitle>
-        <AlertDescription>الإنتاج متوقف، وإرسال الاختبار متوقف مؤقتًا. توضح Meta أن الحدث الذي يحمل رمز Test Events قد يظل مستخدمًا في القياس والاستهداف؛ سنفتح الإرسال بعد تحديد وجهة الاختبار. لا يظهر أي حدث دون موافقة عميل موثقة، والموافقة العامة على الخدمة أو الموعد لا تكفي.</AlertDescription>
+        <AlertDescription>الإنتاج متوقف دائمًا. اخترت إرسال اختبار يدوي إلى مجموعة البيانات الحالية، وقد يؤثر الحدث في القياس أو الاستهداف حسب توثيق Meta. لن يُرسل شيء تلقائيًا، ولا يُتاح الاختبار دون موافقة العميل الصريحة وإعداد الرمز.</AlertDescription>
       </Alert>
 
       <Card>
@@ -247,7 +259,7 @@ export default function WhatsAppConversionEvents() {
             </Button>
             <div className="flex items-center gap-3 rounded-lg border px-4 py-2">
               <Switch id="test-mode" checked={config?.mode === "test" && config.enabled} onCheckedChange={(checked) => toggleTestMode.mutate(checked)} disabled={toggleTestMode.isPending} />
-              <Label htmlFor="test-mode" className="cursor-pointer">تفعيل إعداد الاختبار (الإرسال متوقف)</Label>
+              <Label htmlFor="test-mode" className="cursor-pointer">السماح بالإرسال اليدوي إلى Test Events (قد يؤثر في القياس)</Label>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
@@ -307,6 +319,12 @@ export default function WhatsAppConversionEvents() {
                         {event.response_code && <p className="text-xs text-muted-foreground">آخر اختبار Meta فقط: {event.response_code}{event.response_reference ? ` · ${event.response_reference}` : ""}</p>}
                       </div>
                       <div className="flex flex-wrap gap-2">
+                        {event.status === "pending" && config?.mode === "test" && config.enabled && (
+                          <Button size="sm" variant="outline" disabled={sendTestEvent.isPending} onClick={() => sendTestEvent.mutate(event.id)}>
+                            {pendingEventId === event.id ? <LoaderCircle className="ms-2 h-4 w-4 animate-spin" /> : <Send className="ms-2 h-4 w-4" />}
+                            إرسال يدوي إلى Test Events
+                          </Button>
+                        )}
                         {event.status === "failed" && (
                           <Button size="sm" variant="outline" disabled={requeueEvent.isPending} onClick={() => requeueEvent.mutate(event.id)}>
                             <RefreshCw className="ms-2 h-4 w-4" />إعادة إلى قائمة الاختبار

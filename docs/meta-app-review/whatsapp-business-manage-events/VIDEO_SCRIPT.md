@@ -1,6 +1,6 @@
 # Review Video Script (Target: Under Five Minutes)
 
-**Recording status:** Do not record this as a completed integration walkthrough yet. The owner must first select a test destination separate from production measurement, and a real eligible Click-to-WhatsApp test conversation is still a prerequisite.
+**Recording status:** Do not record this as a completed integration walkthrough yet. The owner selected the current dataset for Test Events and accepted possible measurement impact; a real eligible Click-to-WhatsApp conversation with recorded customer consent is still required.
 
 ## Proposed sequence
 

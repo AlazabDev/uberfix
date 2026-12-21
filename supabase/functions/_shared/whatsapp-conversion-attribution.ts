@@ -32,6 +32,27 @@ export async function hashPhoneForAttribution(
   return hmacHex(normalized, secret);
 }
 
+export function isEligibleConsentBackedEvent(
+  eventTime: string,
+  attribution: Record<string, unknown>,
+  now = Date.now(),
+): boolean {
+  const time = Date.parse(eventTime);
+  const expiresAt = Date.parse(String(attribution.expires_at ?? ""));
+  const consentAt = Date.parse(String(attribution.consent_at ?? ""));
+  return attribution.consent_status === "granted"
+    && typeof attribution.consent_message_id === "string"
+    && attribution.consent_message_id.length > 0
+    && typeof attribution.consent_evidence_hash === "string"
+    && attribution.consent_evidence_hash.length > 0
+    && Number.isFinite(consentAt)
+    && Number.isFinite(time)
+    && Number.isFinite(expiresAt)
+    && time <= now
+    && time >= now - 7 * DAY_MS
+    && expiresAt > now;
+}
+
 export function extractClickToWhatsAppAttribution(message: unknown): {
   ctwaClid: string;
   sourceAdId: string | null;

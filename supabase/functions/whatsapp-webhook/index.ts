@@ -558,11 +558,7 @@ serve(async (req) => {
                 consent: conversionConsent,
               });
               if (recorded) {
-                const acknowledgement = conversionConsent === 'granted'
-                  ? 'تم تسجيل موافقتك الصريحة على مشاركة بيانات حدث التحويل المرتبط بإعلان واتساب مع Meta. لن نشارك نص محادثتك أو رقم هاتفك ضمن حدث التحويل.'
-                  : 'تم تسجيل رفضك لمشاركة بيانات حدث التحويل مع Meta. لن تُرسل أحداث هذه الإحالة.';
-                await sendWhatsAppMessage(from, acknowledgement);
-                continue;
+                console.log('WhatsApp conversion consent recorded', { decision: conversionConsent });
               }
             }
 

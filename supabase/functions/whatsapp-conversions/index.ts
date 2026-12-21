@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@^4.4.3";
+import { isEligibleConsentBackedEvent } from "../_shared/whatsapp-conversion-attribution.ts";
 
 const SUPPORTED_EVENTS = new Set([
   "LeadSubmitted",
@@ -15,8 +16,8 @@ const EVENT_STATUSES = new Set(["pending", "processing", "sent", "failed", "skip
 const ALLOWED_ROLES = new Set(["owner", "admin"]);
 const GRAPH_API_VERSION = "v27.0";
 const MAX_BODY_BYTES = 16_384;
-// Test Events are paused until the owner selects a destination with acceptable measurement impact.
-const TEST_EVENT_DELIVERY_AUTHORIZED = false;
+// The owner explicitly chose the current dataset with a Test Events code and accepted its measurement impact.
+const TEST_EVENT_DELIVERY_AUTHORIZED = true;
 
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -51,24 +52,6 @@ function safeProviderMessage(payload: unknown): string {
   const message = (error as Record<string, unknown>).message;
   if (typeof message !== "string") return "Meta rejected the test event";
   return message.replace(/\b\d{7,}\b/g, "[redacted]").slice(0, 240);
-}
-
-function isEventStillEligible(eventTime: string, attribution: Record<string, unknown>) {
-  const time = Date.parse(eventTime);
-  const now = Date.now();
-  const expiresAt = Date.parse(String(attribution.expires_at ?? ""));
-  const consentAt = Date.parse(String(attribution.consent_at ?? ""));
-  return attribution.consent_status === "granted"
-    && typeof attribution.consent_message_id === "string"
-    && attribution.consent_message_id.length > 0
-    && typeof attribution.consent_evidence_hash === "string"
-    && attribution.consent_evidence_hash.length > 0
-    && Number.isFinite(consentAt)
-    && Number.isFinite(time)
-    && Number.isFinite(expiresAt)
-    && time <= now
-    && time >= now - 7 * 24 * 60 * 60 * 1000
-    && expiresAt > now;
 }
 
 Deno.serve(async (req) => {
@@ -238,7 +221,7 @@ Deno.serve(async (req) => {
       const { data: attribution } = await admin.from("whatsapp_conversion_attributions")
         .select("consent_status,consent_at,consent_message_id,consent_evidence_hash,expires_at")
         .eq("id", event.attribution_id).maybeSingle();
-      if (!attribution || !isEventStillEligible(event.event_time, attribution)) {
+      if (!attribution || !isEligibleConsentBackedEvent(event.event_time, attribution)) {
         await admin.from("whatsapp_conversion_events").update({
           status: "skipped",
           error_message: "customer_consent_or_attribution_window_not_valid",
@@ -283,7 +266,7 @@ Deno.serve(async (req) => {
         .eq("id", event.attribution_id)
         .maybeSingle();
       if (attributionError || !attribution) return json({ error: "Attribution not found" }, 404);
-      if (attribution.waba_id !== wabaId || !isEventStillEligible(event.event_time, attribution)) {
+      if (attribution.waba_id !== wabaId || !isEligibleConsentBackedEvent(event.event_time, attribution)) {
         return json({ error: "Consent, account match, or attribution window check failed." }, 409);
       }
 
