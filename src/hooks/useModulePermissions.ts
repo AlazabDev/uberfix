@@ -112,6 +112,7 @@ export const useModulePermissions = () => {
     loading: loading || rolesLoading,
     isModuleEnabled,
     updatePermission,
-    userRole
+    userRole,
+    canManageEnvironment: isOwner || roles.includes("admin")
   };
 };

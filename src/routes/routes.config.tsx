@@ -96,6 +96,7 @@ const ProductionMonitor = lazy(
   () => import("@/pages/admin/ProductionMonitor")
 );
 const Testing = lazy(() => import("@/pages/admin/Testing"));
+const EnvironmentHealth = lazy(() => import("@/pages/admin/EnvironmentHealth"));
 const TechnicianApprovalQueue = lazy(
   () => import("@/pages/admin/TechnicianApprovalQueue")
 );
@@ -223,6 +224,7 @@ export const protectedRoutes = [
   { path: "/maintenance-procedures", element: <MaintenanceProcedures />, withLayout: true },
   { path: "/settings", element: <Settings />, withLayout: true },
   { path: "/testing", element: <Testing />, withLayout: true },
+  { path: "/admin/environment-health", element: <EnvironmentHealth />, withLayout: true },
   { path: "/production-monitor", element: <ProductionMonitor />, withLayout: true },
   { path: "/projects/:id", element: <ProjectDetails />, withLayout: true },
   { path: "/admin/users", element: <UserManagement />, withLayout: true },
