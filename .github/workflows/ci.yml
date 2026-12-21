@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, develop ]
   pull_request:
 
 permissions:
@@ -11,6 +11,13 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # Tests/build MUST NOT use the checked-in default production connection.
+    env:
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: ci-local-placeholder
+      VITE_SUPABASE_PUBLISHABLE_KEY: ci-local-placeholder
+      VITE_APP_URL: http://127.0.0.1:8080
+      VITE_PUBLIC_SITE_URL: http://127.0.0.1:8080
 
     steps:
       - name: Checkout
@@ -23,18 +30,34 @@ jobs:
           cache: 'npm'
 
       - name: Install
+        id: install
         run: npm ci
 
       - name: Audit dependencies (fail on critical)
         run: npm audit --audit-level=critical --omit=dev
 
       - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
-        continue-on-error: true
 
       - name: Type Check
-        run: npx tsc --noEmit
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:unit
+
+      - name: Setup Deno
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Edge unit tests (no provider or production network)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: deno test --no-prompt supabase/functions/environment-health/checks_test.ts
 
       - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build

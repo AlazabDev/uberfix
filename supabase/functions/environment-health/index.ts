@@ -38,6 +38,11 @@ Deno.serve(async (req) => {
     if (!(roles ?? []).some((row: { role: string }) => row.role === "owner" || row.role === "admin")) {
       return json({ error: "forbidden" }, 403);
     }
+    // An authenticated, read-only health check for ProductionMonitor; never launch provider probes.
+    const body: unknown = await req.json().catch(() => null);
+    if (body && typeof body === "object" && "mode" in body && body.mode === "ping") {
+      return json({ ok: true, service: "environment-health", checkedAt: new Date().toISOString() });
+    }
     if (cached && cached.expires > Date.now()) return json(cached.result);
     if (!running) {
       // These three exact variables were used successfully during authentication and DB access above.

@@ -1,0 +1,24 @@
+name: Staging integration tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: uberfix-staging
+    env:
+      UBERFIX_TEST_SUPABASE_URL: ${{ secrets.UBERFIX_TEST_SUPABASE_URL }}
+      UBERFIX_TEST_SUPABASE_ANON_KEY: ${{ secrets.UBERFIX_TEST_SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration

@@ -5,8 +5,7 @@
   "type": "module",
   "engines": {
     "node": ">=24.0.0",
-    "pnpm": ">=11.0.0",
-    "npm": ">=10.0.0"
+    "npm": ">=11.0.0"
   },
   "scripts": {
     "dev": "vite",
@@ -16,7 +15,7 @@
     "lint": "eslint --cache --cache-location .eslintcache \"src/**/*.{ts,tsx}\" \"supabase/**/*.ts\" \"scripts/**/*.{ts,tsx}\" --no-error-on-unmatched-pattern",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "check": "npm run lint && npm run typecheck",
     "clean": "bash ./scripts/clean.sh",
     "fix": "bash ./scripts/fix.sh",
@@ -24,7 +23,8 @@
     "test:e2e": "echo \"Use a module-specific E2E command\"",
     "test:e2e:module01": "node scripts/test-module-01.mjs",
     "test": "npm run test:unit",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",
@@ -145,7 +145,9 @@
   },
   "overrides": {
     "serialize-javascript": "7.0.7",
-    "tar": "^7.5.20"
+    "tar": "^7.5.20",
+    "cross-spawn": "7.1.2",
+    "proxy-addr": "2.0.8"
   },
   "optionalDependencies": {
     "@swc/core": "^1.15.43",
@@ -160,5 +162,8 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "workspaces": ["supabase/functions/*"]
+  "workspaces": [
+    "supabase/functions/*"
+  ],
+  "packageManager": "npm@11.21.3"
 }

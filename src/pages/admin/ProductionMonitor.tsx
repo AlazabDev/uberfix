@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,98 +7,75 @@ import { AlertTriangle, CheckCircle, Activity, Users, Database, Wifi } from "luc
 import { errorTracker } from "@/lib/errorTracking";
 import { PRODUCTION_CONFIG } from "@/lib/productionConfig";
 import { supabase } from "@/integrations/supabase/client";
-
-interface SystemStatus {
-  database: 'online' | 'offline' | 'error';
-  auth: 'online' | 'offline' | 'error';
-  functions: 'online' | 'offline' | 'error';
-  realtime: 'online' | 'offline' | 'error';
-}
+import { checkConnection, checkRealtime, unknownStatus, type SystemStatus, type ConnectionStatus } from "@/lib/systemHealth";
 
 interface PerformanceMetrics {
-  loadTime: number;
-  memoryUsage: number;
+  loadTime: number | null;
+  memoryUsage: number | null;
   errorCount: number;
-  userCount: number;
-  responseTime: number;
+  responseTime: number | null;
 }
 
+async function checkSystemStatus(): Promise<SystemStatus> {
+  if (!navigator.onLine) return { database: "offline", auth: "offline", functions: "offline", realtime: "offline" };
+  const [database, auth, functions, realtime] = await Promise.all([
+    checkConnection(async () => {
+      const { error } = await supabase.from("profiles").select("id", { head: true }).limit(1).abortSignal(AbortSignal.timeout(6000));
+      return !error;
+    }),
+    checkConnection(async () => {
+      const { data, error } = await supabase.auth.getUser();
+      return !error && Boolean(data.user);
+    }),
+    checkConnection(async () => {
+      const { data, error } = await supabase.functions.invoke("environment-health", { method: "POST", body: { mode: "ping" } });
+      return !error && data?.ok === true && data?.service === "environment-health";
+    }),
+    checkConnection(() => checkRealtime(onStatus => {
+      const channel = supabase.channel(`monitor-health-${crypto.randomUUID()}`);
+      channel.subscribe(onStatus);
+      return () => { void supabase.removeChannel(channel).catch(() => undefined); };
+    })),
+  ]);
+  return { database, auth, functions, realtime };
+}
+
+const statusLabel: Record<ConnectionStatus, string> = {
+  online: "متصل", offline: "غير متصل", error: "فشل التحقق", unknown: "لم يُفحص",
+};
+const formatMetric = (value: number | null, unit: string) => value === null ? "—" : `${Math.round(value)}${unit}`;
+
 export default function ProductionMonitor() {
-  const [systemStatus, setSystemStatus] = useState<SystemStatus>({
-    database: 'offline',
-    auth: 'offline', 
-    functions: 'offline',
-    realtime: 'offline'
+  const health = useQuery({
+    queryKey: ["production-monitor-health"],
+    queryFn: checkSystemStatus,
+    retry: false,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    gcTime: 0,
   });
   
   const [performanceMetrics, setPerformanceMetrics] = useState<PerformanceMetrics>({
-    loadTime: 0,
-    memoryUsage: 0,
-    errorCount: 0,
-    userCount: 0,
-    responseTime: 0
+    loadTime: null, memoryUsage: null, errorCount: 0, responseTime: null
   });
 
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const systemStatus: SystemStatus = !isOnline ? { database: 'offline', auth: 'offline', functions: 'offline', realtime: 'offline' } : health.isError ? unknownStatus : health.data ?? unknownStatus;
   const [errorQueue, setErrorQueue] = useState({ queueLength: 0, isOnline: true });
-
-  // فحص حالة النظام
-  const checkSystemStatus = async () => {
-    const newStatus: SystemStatus = {
-      database: 'offline',
-      auth: 'offline',
-      functions: 'offline', 
-      realtime: 'offline'
-    };
-
-    try {
-      // فحص قاعدة البيانات
-      const { error: dbError } = await supabase.from('profiles').select('count').limit(1);
-      newStatus.database = dbError ? 'error' : 'online';
-    } catch {
-      newStatus.database = 'error';
-    }
-
-    try {
-      // فحص المصادقة
-      const { error: authError } = await supabase.auth.getSession();
-      newStatus.auth = authError ? 'error' : 'online';
-    } catch {
-      newStatus.auth = 'error';
-    }
-
-    try {
-      // فحص Edge Functions (اختبار بسيط)
-      const { error: funcError } = await supabase.functions.invoke('error-tracking', {
-        body: { test: true }
-      });
-      newStatus.functions = funcError ? 'error' : 'online';
-    } catch {
-      newStatus.functions = 'error';
-    }
-
-    // فحص Realtime (محاكاة)
-    newStatus.realtime = 'online';
-
-    setSystemStatus(newStatus);
-  };
 
   // جمع مقاييس الأداء
   const collectPerformanceMetrics = () => {
     const metrics: PerformanceMetrics = {
-      loadTime: 0,
-      memoryUsage: 0,
-      errorCount: errorQueue.queueLength,
-      userCount: 0,
-      responseTime: 0
+      loadTime: null, memoryUsage: null, errorCount: errorTracker.getQueueSize(), responseTime: null
     };
 
     // قياس وقت التحميل
     if ('performance' in window) {
       const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
       if (navigation) {
-        metrics.loadTime = navigation.loadEventEnd - navigation.loadEventStart;
-        metrics.responseTime = navigation.responseEnd - navigation.requestStart;
+        metrics.loadTime = navigation.loadEventEnd > 0 ? navigation.loadEventEnd - navigation.startTime : null;
+        metrics.responseTime = navigation.responseEnd > 0 && navigation.requestStart > 0 ? navigation.responseEnd - navigation.requestStart : null;
       }
     }
 
@@ -124,19 +102,14 @@ export default function ProductionMonitor() {
     };
   }, []);
 
-  // تحديث دوري للحالة والمقاييس
+  // Health polling runs through React Query; this timer only refreshes local browser metrics.
   useEffect(() => {
-    const runChecks = async () => {
-      await checkSystemStatus();
+    const collect = () => {
       collectPerformanceMetrics();
       setErrorQueue({ queueLength: errorTracker.getQueueSize(), isOnline: navigator.onLine });
     };
-
-    const interval = setInterval(runChecks, 30000); // كل 30 ثانية
-
-    // فحص فوري عند التحميل
-    void runChecks();
-
+    collect();
+    const interval = setInterval(collect, 30000);
     return () => clearInterval(interval);
   }, []);
 
@@ -168,11 +141,15 @@ export default function ProductionMonitor() {
         <div className="flex items-center gap-2">
           <Wifi className={`w-5 h-5 ${isOnline ? 'text-green-500' : 'text-red-500'}`} />
           <span className={isOnline ? 'text-green-600' : 'text-red-600'}>
-            {isOnline ? 'متصل' : 'غير متصل'}
+            {isOnline ? 'شبكة المتصفح متاحة' : 'شبكة المتصفح غير متاحة'}
           </span>
         </div>
       </div>
 
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {health.isFetching ? "جاري التحقق من الاتصالات..." : health.dataUpdatedAt ? `آخر فحص: ${new Date(health.dataUpdatedAt).toLocaleString("ar-EG", { timeZone: "Africa/Cairo" })}` : "لم يكتمل الفحص بعد."}
+        {" • فحص الوظائف عبر environment-health (ping) فقط، والتحديثات المباشرة عبر تأكيد الاشتراك."}
+      </p>
       {/* حالة النظام */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
@@ -182,7 +159,7 @@ export default function ProductionMonitor() {
           </CardHeader>
           <CardContent>
             <Badge className={getStatusColor(systemStatus.database)}>
-              {systemStatus.database === 'online' ? 'متصلة' : 'منقطعة'}
+              {statusLabel[systemStatus.database]}
             </Badge>
           </CardContent>
         </Card>
@@ -194,7 +171,7 @@ export default function ProductionMonitor() {
           </CardHeader>
           <CardContent>
             <Badge className={getStatusColor(systemStatus.auth)}>
-              {systemStatus.auth === 'online' ? 'نشطة' : 'معطلة'}
+              {statusLabel[systemStatus.auth]}
             </Badge>
           </CardContent>
         </Card>
@@ -206,7 +183,7 @@ export default function ProductionMonitor() {
           </CardHeader>
           <CardContent>
             <Badge className={getStatusColor(systemStatus.functions)}>
-              {systemStatus.functions === 'online' ? 'نشطة' : 'معطلة'}
+              {statusLabel[systemStatus.functions]}
             </Badge>
           </CardContent>
         </Card>
@@ -218,7 +195,7 @@ export default function ProductionMonitor() {
           </CardHeader>
           <CardContent>
             <Badge className={getStatusColor(systemStatus.realtime)}>
-              {systemStatus.realtime === 'online' ? 'نشطة' : 'معطلة'}
+              {statusLabel[systemStatus.realtime]}
             </Badge>
           </CardContent>
         </Card>
@@ -232,7 +209,7 @@ export default function ProductionMonitor() {
             <Activity className="w-4 h-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{Math.round(performanceMetrics.loadTime)}ms</div>
+            <div className="text-2xl font-bold">{formatMetric(performanceMetrics.loadTime, " ms")}</div>
           </CardContent>
         </Card>
 
@@ -242,7 +219,7 @@ export default function ProductionMonitor() {
             <Database className="w-4 h-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{Math.round(performanceMetrics.memoryUsage)}%</div>
+            <div className="text-2xl font-bold">{formatMetric(performanceMetrics.memoryUsage, "%")}</div>
           </CardContent>
         </Card>
 
@@ -262,7 +239,7 @@ export default function ProductionMonitor() {
             <Activity className="w-4 h-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{Math.round(performanceMetrics.responseTime)}ms</div>
+            <div className="text-2xl font-bold">{formatMetric(performanceMetrics.responseTime, " ms")}</div>
           </CardContent>
         </Card>
 
@@ -309,8 +286,8 @@ export default function ProductionMonitor() {
 
       {/* أزرار التحكم */}
       <div className="flex gap-4">
-        <Button onClick={() => {
-          checkSystemStatus();
+        <Button disabled={health.isFetching} onClick={() => {
+          void health.refetch();
           collectPerformanceMetrics();
         }}>
           تحديث الحالة

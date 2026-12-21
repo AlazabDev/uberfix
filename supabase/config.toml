@@ -148,3 +148,7 @@ verify_jwt = false
 [functions.extract-maintenance-documents]
 verify_jwt = false
 # Validates caller JWT with Auth and checks owner/admin via caller-session RPC before extraction.
+
+[functions.environment-health]
+verify_jwt = false
+# Verifies the actual user token and owner/admin role in function code before any probes.

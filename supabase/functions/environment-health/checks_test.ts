@@ -13,9 +13,9 @@ const find = (scan: Awaited<ReturnType<typeof scanEnvironment>>, key: string) =>
   return row;
 };
 
-Deno.test("inventory has 110 unique known variable names", () => {
+Deno.test("inventory has 119 unique known variable names", () => {
   const names = INVENTORY.flatMap(group => [...group.names]);
-  assert(names.length === 110, "Inventory count");
+  assert(names.length === 119, "Inventory count");
   assert(new Set(names).size === names.length, "Duplicate name");
 });
 
@@ -89,4 +89,13 @@ Deno.test("no raw response content in successful scan", async () => {
   const serialized = JSON.stringify(scan);
   assert(find(scan,"ETA_CLIENT_SECRET").status === "connected", "OAuth succeeded");
   assert(!/test-id|test-secret|server-access-token/.test(serialized), "Never return OAuth tokens");
+});
+
+Deno.test("newly inventoried configuration is never green merely because it is set", async () => {
+  const scan = await scanEnvironment(env({ AZ_FOUNDRY_AGENT_NAME: "test-only", WHATSAPP_OTP_TEMPLATE: "test-template", PUBLIC_SITE_URL: "https://example.test" }), noNetwork);
+  for (const name of ["AZ_FOUNDRY_AGENT_NAME", "WHATSAPP_OTP_TEMPLATE", "PUBLIC_SITE_URL"]) {
+    assert(find(scan, name).status === "configured", "Presence only: " + name);
+  }
+  assert(scan.probeCount === 0, "Configuration-only values never trigger requests");
+  assert(!JSON.stringify(scan).includes("test-template"), "Never serialize values");
 });

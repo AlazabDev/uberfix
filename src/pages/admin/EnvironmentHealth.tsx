@@ -8,13 +8,9 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserRoles } from "@/hooks/useUserRoles";
 import { supabase } from "@/integrations/supabase/client";
+import { INVENTORY } from "../../../supabase/functions/environment-health/inventory";
+import { browserEnvironmentRows, knownEdgeRows, type HealthRow, type Scan, type Status } from "@/lib/environmentHealth";
 
-type Status = "connected" | "failed" | "missing" | "configured" | "blocked";
-type HealthRow = {
-  name: string; group: string; status: Status; reason: string; configured: boolean;
-  checks: string[]; durationMs: number | null; httpStatus: number | null;
-};
-type Scan = { checkedAt: string; variables: HealthRow[]; probeCount: number };
 
 const statusInfo = {
   connected: { label: "متصل", icon: CheckCircle2, style: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10" },
@@ -22,10 +18,14 @@ const statusInfo = {
   missing: { label: "غير مُعيّن", icon: XCircle, style: "text-red-700 dark:text-red-400 bg-red-500/10" },
   configured: { label: "مُعيّن • لا اختبار مباشر", icon: Clock, style: "text-amber-700 dark:text-amber-400 bg-amber-500/10" },
   blocked: { label: "مُعيّن • اختبار متعذر", icon: AlertCircle, style: "text-amber-700 dark:text-amber-400 bg-amber-500/10" },
+  unknown: { label: "لم يُفحص", icon: Clock, style: "text-muted-foreground bg-muted" },
 } satisfies Record<Status, { label: string; icon: typeof Activity; style: string }>;
 
 const explanations: Record<string, string> = {
   verified: "نجح فحص الخدمة المصادق عليه.",
+  scan_unavailable: "فحص خادم Edge لم يكتمل؛ لا يمكن تحديد الحالة.",
+  browser_configured: "متوفر في حزمة الواجهة الحالية؛ لا يوجد فحص اتصال مستقل.",
+  browser_missing: "غير معيّن في حزمة الواجهة الحالية؛ قد يستخدم التطبيق إعدادًا افتراضيًا.",
   not_set: "غير متوفر في بيئة Edge Functions الحالية.",
   not_verified: "متوفر؛ لا يوجد فحص مباشر معتمد لهذا المتغير.",
   dependency_missing: "يتطلب متغيرًا آخر غير مُعيّن لإجراء الاختبار.",
@@ -38,12 +38,12 @@ const explanations: Record<string, string> = {
 };
 
 async function scan(): Promise<Scan> {
-  const { data, error } = await supabase.functions.invoke("environment-health", { method: "POST", body: {} });
-  if (error || !data || !Array.isArray(data.variables) || typeof data.checkedAt !== "string") {
+  const { data, error } = await supabase.functions.invoke("environment-health", { method: "POST", body: { mode: "scan" } });
+  if (error || !data || !Array.isArray(data.variables) || typeof data.checkedAt !== "string" || !Number.isFinite(Date.parse(data.checkedAt))) {
     // Do not expose raw gateway/provider error payloads in the UI.
     throw new Error("تعذر إجراء الفحص أو التحقق من صلاحية الوصول.");
   }
-  return data as Scan;
+  return knownEdgeRows(data, INVENTORY);
 }
 
 export default function EnvironmentHealth() {
@@ -68,12 +68,15 @@ function EnvironmentHealthPanel({ userId }: { userId: string }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const rows = query.data?.variables ?? [];
+  const rows = useMemo(() => [
+    ...(query.isError || !query.data ? knownEdgeRows(null, INVENTORY).variables : query.data.variables),
+    ...browserEnvironmentRows(import.meta.env),
+  ], [query.data, query.isError]);
   const counts = useMemo(() => ({
     total: rows.length,
     connected: rows.filter(r => r.status === "connected").length,
     failed: rows.filter(r => r.status === "failed" || r.status === "missing").length,
-    unverified: rows.filter(r => r.status === "configured" || r.status === "blocked").length,
+    unverified: rows.filter(r => ["configured", "blocked", "unknown"].includes(r.status)).length,
   }), [rows]);
   const groups = useMemo(() => {
     const result = new Map<string, HealthRow[]>();
@@ -81,7 +84,7 @@ function EnvironmentHealthPanel({ userId }: { userId: string }) {
     for (const row of rows) {
       if (term && !`${row.name} ${row.group}`.toLowerCase().includes(term)) continue;
       if (filter === "failed" && !["failed", "missing"].includes(row.status)) continue;
-      if (filter === "unverified" && !["configured", "blocked"].includes(row.status)) continue;
+      if (filter === "unverified" && !["configured", "blocked", "unknown"].includes(row.status)) continue;
       if (filter === "connected" && row.status !== "connected") continue;
       const group = result.get(row.group) ?? [];
       group.push(row);
@@ -95,7 +98,7 @@ function EnvironmentHealthPanel({ userId }: { userId: string }) {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold sm:text-3xl"><Activity className="h-7 w-7 text-primary" />فحص البيئة والاتصالات</h1>
-          <p className="mt-2 text-sm text-muted-foreground">حالة متغيرات بيئة Supabase Edge Functions وفحوص الاتصال بالخدمات المرتبطة.</p>
+          <p className="mt-2 text-sm text-muted-foreground">حالة متغيرات بيئة Supabase Edge Functions، وإعدادات بناء الواجهة، وفحوص الاتصال بالخدمات المرتبطة.</p>
         </div>
         <Button onClick={() => void query.refetch()} disabled={query.isFetching}>
           <RefreshCw className={`ms-2 h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} />
@@ -105,22 +108,22 @@ function EnvironmentHealthPanel({ userId }: { userId: string }) {
       <Alert>
         <ShieldCheck className="h-4 w-4" />
         <AlertTitle>فحص دون تغيير البيانات</AlertTitle>
-        <AlertDescription>الأخضر اتصال مؤكد، والأحمر متغير مفقود أو فحص فاشل، والأصفر إعداد موجود لم يُتحقق من اتصاله. لا تظهر القيم أو مفاتيح الوصول، ولا يتم إرسال رسائل أو إنشاء مدفوعات أو طلبات ذكاء اصطناعي.</AlertDescription>
+        <AlertDescription>الأخضر اتصال مؤكد، والأحمر متغير مفقود أو فحص فاشل، والأصفر إعداد موجود لم يُتحقق من اتصاله، والرمادي نتيجة غير متوفرة. لا تظهر القيم أو مفاتيح الوصول، ولا يتم إرسال رسائل أو إنشاء مدفوعات أو طلبات ذكاء اصطناعي.</AlertDescription>
       </Alert>
-      {query.isError && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertTitle>لم يكتمل الفحص الحالي</AlertTitle><AlertDescription>تعذر الوصول إلى وظيفة الفحص أو رفضت الصلاحية. {query.data ? "النتائج أدناه من آخر فحص ناجح وليست نتيجة حديثة." : "أعد المحاولة بعد التحقق من الاتصال والصلاحيات."}</AlertDescription></Alert>}
+      {query.isError && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertTitle>لم يكتمل الفحص الحالي</AlertTitle><AlertDescription>تعذر الوصول إلى وظيفة الفحص أو رفضت الصلاحية. {query.data ? "تم إخفاء نتائج الاتصال القديمة حتى لا تظهر حالة ناجحة غير حديثة." : "أعد المحاولة بعد التحقق من الاتصال والصلاحيات."}</AlertDescription></Alert>}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="ملخص الفحص">
         {[
           { label: "إجمالي المتغيرات", value: counts.total, color: "text-foreground" },
           { label: "اتصال مؤكد", value: counts.connected, color: "text-emerald-700 dark:text-emerald-400" },
           { label: "فاشل أو مفقود", value: counts.failed, color: "text-red-700 dark:text-red-400" },
           { label: "لم يُتحقق", value: counts.unverified, color: "text-amber-700 dark:text-amber-400" },
-        ].map(item => <Card key={item.label}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{item.label}</p><p className={`mt-1 text-3xl font-bold tabular-nums ${item.color}`}>{query.data ? item.value : "—"}</p></CardContent></Card>)}
+        ].map(item => <Card key={item.label}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{item.label}</p><p className={`mt-1 text-3xl font-bold tabular-nums ${item.color}`}>{item.value}</p></CardContent></Card>)}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" aria-live="polite">
         <span>{query.data ? `آخر فحص مكتمل: ${new Date(query.data.checkedAt).toLocaleString("ar-EG", { timeZone: "Africa/Cairo" })} • ${query.data.probeCount} اختبار اتصال` : "لم يكتمل أي فحص حتى الآن."}</span>
         {query.isFetching && <span className="flex items-center gap-2"><RefreshCw className="h-4 w-4 animate-spin" />جاري اختبار الخدمات</span>}
       </div>
-      {query.data && <>
+      {<>
         <div className="flex flex-col gap-3 sm:flex-row">
           <Input aria-label="بحث عن متغير أو خدمة" placeholder="ابحث باسم المتغير أو الخدمة..." value={search} onChange={event => setSearch(event.target.value)} className="sm:max-w-sm" />
           <select aria-label="تصفية حالة الاتصال" value={filter} onChange={event => setFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
@@ -136,7 +139,7 @@ function EnvironmentHealthPanel({ userId }: { userId: string }) {
               <tbody>{groupRows.map(row => {
                 const info = statusInfo[row.status];
                 const Icon = info.icon;
-                return <tr key={row.name} className="border-b last:border-0">
+                return <tr key={`${row.group}:${row.name}`} className="border-b last:border-0">
                   <td className="p-3"><code className="break-all text-xs font-medium" dir="ltr">{row.name}</code></td>
                   <td className="p-3"><span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${info.style}`}><Icon className="h-4 w-4" />{info.label}</span></td>
                   <td className="p-3 text-xs text-muted-foreground">{explanations[row.reason] ?? "تعذر تحديد النتيجة."}{row.httpStatus !== null && <span className="ms-1 whitespace-nowrap" dir="ltr">HTTP {row.httpStatus}</span>}</td>

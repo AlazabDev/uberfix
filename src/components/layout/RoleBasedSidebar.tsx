@@ -105,7 +105,8 @@ export function RoleBasedSidebar() {
   const { counts } = useRequestsCounts();
   const { isModuleEnabled, loading, userRole } = useModulePermissions();
   const { isOwner, isAdmin, loading: rolesLoading } = useUserRoles();
-  const canImport = !rolesLoading && (isOwner || isAdmin);
+  const canManageEnvironment = !rolesLoading && (isOwner || isAdmin);
+  const ownerOnly = (href: string) => href === "/admin/environment-health" || href === "/admin/maintenance-import";
   
   // State for access denied dialog
   const [accessDeniedDialog, setAccessDeniedDialog] = useState({
@@ -117,7 +118,7 @@ export function RoleBasedSidebar() {
 
   // Handle menu item click - check permission before navigation
   const handleMenuClick = (e: React.MouseEvent, item: typeof allMenuItems[0]) => {
-    const hasAccess = item.href === "/admin/maintenance-import" ? canImport : isModuleEnabled(item.moduleKey);
+    const hasAccess = ownerOnly(item.href) ? canManageEnvironment : isModuleEnabled(item.moduleKey);
     
     if (!hasAccess) {
       e.preventDefault();
@@ -154,8 +155,8 @@ export function RoleBasedSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {/* Show ALL menu items, not just enabled ones */}
-                {allMenuItems.filter(item => item.href !== "/admin/maintenance-import" || canImport).map((item) => {
-                  const hasAccess = item.href === "/admin/maintenance-import" ? canImport : loading ? true : isModuleEnabled(item.moduleKey);
+                {allMenuItems.filter(item => !ownerOnly(item.href) || canManageEnvironment).map((item) => {
+                  const hasAccess = ownerOnly(item.href) ? canManageEnvironment : loading ? true : isModuleEnabled(item.moduleKey);
                   
                   return (
                     <SidebarMenuItem key={item.href}>

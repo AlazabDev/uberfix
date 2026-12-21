@@ -6,14 +6,22 @@
  * تتحقق من: أكواد الحالة 200 / 400 / 401 / 403 / 409 ومن إحكام RLS على
  * دوال الخريطة. الاختبارات غير هدمية: لا تُنشئ أي بيانات وهمية في الإنتاج.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
-const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env || {};
-const SUPABASE_URL = env.VITE_SUPABASE_URL || '';
-const ANON_KEY = env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || '';
-
-const enabled = Boolean(SUPABASE_URL && ANON_KEY);
-const d = enabled ? describe : describe.skip;
+// Never use the application's VITE_* values, which can point at production.
+const testEnv = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const SUPABASE_URL = testEnv.UBERFIX_TEST_SUPABASE_URL?.replace(/\/+$/, '') || '';
+const ANON_KEY = testEnv.UBERFIX_TEST_SUPABASE_ANON_KEY || '';
+if (!SUPABASE_URL || !ANON_KEY) {
+  throw new Error('Integration tests require UBERFIX_TEST_SUPABASE_URL and UBERFIX_TEST_SUPABASE_ANON_KEY for an isolated environment.');
+}
+const target = new URL(SUPABASE_URL);
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && target.protocol === 'http:';
+const hostedStaging = target.protocol === 'https:' && /^[a-z0-9]{20}\.supabase\.co$/.test(target.hostname)
+  && target.hostname !== 'zrrffsjbfkphridqyais.supabase.co' && !target.port;
+if ((!local && !hostedStaging) || target.username || target.password || target.search || target.hash || target.pathname !== '/') {
+  throw new Error('Integration tests require a local Supabase or an explicitly configured non-production Supabase project.');
+}
 
 const FN = `${SUPABASE_URL}/functions/v1`;
 const REST = `${SUPABASE_URL}/rest/v1`;
@@ -48,11 +56,7 @@ async function rpc(name: string, args: Record<string, unknown> = {}) {
   return { status: res.status, json, text };
 }
 
-d('Service Map lifecycle — gateway health (200)', () => {
-  beforeAll(() => {
-    if (!enabled) console.warn('skipping: missing VITE_SUPABASE_URL / anon key');
-  });
-
+describe('Service Map lifecycle — gateway health (200)', () => {
   it('GET /gateway/health returns 200 with ok:true', async () => {
     const res = await fetch(`${FN}/gateway/health`, { headers: anonHeaders() });
     expect(res.status).toBe(200);
@@ -61,7 +65,7 @@ d('Service Map lifecycle — gateway health (200)', () => {
   }, 30_000);
 });
 
-d('Service Map lifecycle — public intake validation', () => {
+describe('Service Map lifecycle — public intake validation', () => {
   it('rejects an unknown/ambiguous branch with 409', async () => {
     const { status, json } = await post('/submit-public-request', {
       client_name: 'Integration Test',
@@ -102,7 +106,7 @@ d('Service Map lifecycle — public intake validation', () => {
   }, 30_000);
 });
 
-d('Service Map lifecycle — gateway authorization', () => {
+describe('Service Map lifecycle — gateway authorization', () => {
   it('blocks the internal channel without a real user session (401)', async () => {
     const { status } = await post('/gateway', {
       channel: 'internal',
@@ -128,7 +132,7 @@ d('Service Map lifecycle — gateway authorization', () => {
   }, 30_000);
 });
 
-d('Service Map lifecycle — map data RLS', () => {
+describe('Service Map lifecycle — map data RLS', () => {
   it('denies anonymous access to technician live coordinates', async () => {
     const { status } = await rpc('get_public_technicians_for_map');
     expect(status).toBeGreaterThanOrEqual(400);
