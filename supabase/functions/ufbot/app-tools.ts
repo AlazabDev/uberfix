@@ -62,6 +62,33 @@ export const APP_TOOLS = [
     parameters: { type: 'object', additionalProperties: false, required: ['path'], properties: { path: str('مسار يبدأ بـ /'), reason: str() } } },
 ];
 
+/** أدوار تشغيلية: تُترك حقول الإدراج لسياسات قاعدة البيانات. */
+const OPERATIONAL_ROLES = new Set([
+  'owner', 'admin', 'manager', 'staff', 'dispatcher', 'finance', 'accounting',
+  'engineering', 'warehouse', 'technician', 'vendor',
+]);
+
+/** الجداول والحقول التي يجوز للعميل العادي إنشاء سجل فيها عبر المساعد. */
+const CUSTOMER_CREATE_FIELDS: Record<string, readonly string[]> = {
+  consultation_bookings: ['full_name', 'email', 'phone', 'service_type', 'preferred_date', 'preferred_time', 'message'],
+};
+
+/**
+ * يحدد القيم المسموح إدراجها: الأدوار التشغيلية تمر كما هي (RLS هو الحكم)،
+ * والعميل العادي يقتصر على جداول وحقول محددة، فلا يستطيع ضبط حالة أو حقول إدارية.
+ */
+export function sanitizeCreateValues(
+  tableName: string, values: unknown, roles: string[],
+): { ok: true; values: Record<string, unknown> } | { ok: false; error: string } {
+  const input = values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, unknown> : {};
+  if (roles.some((r) => OPERATIONAL_ROLES.has(r))) return { ok: true, values: input };
+  const allowed = CUSTOMER_CREATE_FIELDS[tableName];
+  if (!allowed) return { ok: false, error: 'إنشاء هذا النوع من السجلات غير متاح لحسابك.' };
+  const rejected = Object.keys(input).filter((k) => !allowed.includes(k));
+  if (rejected.length) return { ok: false, error: `حقول غير مسموح بها: ${rejected.join(', ')}` };
+  return { ok: true, values: input };
+}
+
 export const APP_TOOL_NAMES = new Set(APP_TOOLS.map((t) => t.name));
 
 export async function buildToolCtx(authHeader: string | null): Promise<ToolCtx> {
@@ -126,7 +153,10 @@ export async function runAppTool(name: string, args: Record<string, any>, ctx: T
       return error ? fail(error) : ok({ count });
     }
     case 'create_record': {
-      const { data, error } = await ctx.db.from(table(args.table)).insert(args.values ?? {}).select().limit(5);
+      const tableName = table(args.table);
+      const safe = sanitizeCreateValues(tableName, args.values, ctx.roles);
+      if (!safe.ok) return fail({ message: safe.error });
+      const { data, error } = await ctx.db.from(tableName).insert(safe.values).select().limit(5);
       return error ? fail(error) : ok(data);
     }
     case 'update_records': {

@@ -649,14 +649,26 @@ async function handleAddNote(supabase: any, payload: any, consumerId: string | n
 
   const { data: current } = await supabase
     .from('maintenance_requests')
-    .select('customer_notes, client_phone, company_id, branch_id')
+    .select('customer_notes, client_phone, company_id, branch_id, created_by')
     .eq('id', request_id)
     .maybeSingle();
 
   if (!current) return { success: false, error: 'الطلب غير موجود' };
   if (!verifyCompanyScope(caller, current)) return { success: false, error: 'الطلب غير موجود' };
 
-  const own = verifyOwnership(caller, client_phone, current.client_phone);
+  // الكتابة على طلب عميل تتطلب هوية مُثبتة: موظف، مستهلك API موثق،
+  // أو مستخدم مسجّل أنشأ الطلب أو يملك هاتفًا مؤكدًا يطابق هاتف الطلب.
+  // رقم هاتف يرسله المتصل لا يكفي لإثبات الملكية.
+  if (!caller.isStaff && !caller.isApiConsumer) {
+    if (!caller.userId) {
+      return { success: false, error: 'يجب تسجيل الدخول لإضافة ملاحظة على الطلب' };
+    }
+    const ownsRequest = current.created_by === caller.userId
+      || (!!caller.verifiedPhone && phonesMatch(caller.verifiedPhone, current.client_phone));
+    if (!ownsRequest) return { success: false, error: 'غير مصرح بالوصول إلى هذا الطلب' };
+  }
+
+  const own = verifyOwnership(caller, client_phone ?? current.client_phone, current.client_phone);
   if (!own.ok) return { success: false, error: own.error };
 
   const stamp = new Date().toISOString();

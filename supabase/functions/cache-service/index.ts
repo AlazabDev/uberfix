@@ -86,7 +86,29 @@ serve(async (req) => {
           });
         }
 
-        const cached = cache.get(key);
+        // العقارات مقيدة بشركة المستخدم: المالك/الإدارة فقط يرون كل الشركات،
+        // ومفتاح التخزين المؤقت يُشتق من الشركة لا من قيمة يرسلها المتصل.
+        let propertiesCompanyId: string | null = null;
+        let cacheKey = key;
+        if (table === 'properties') {
+          const isGlobal = getRoles.some((r) => ['admin', 'owner', 'service_role'].includes(r));
+          if (isGlobal) {
+            cacheKey = 'properties:all';
+          } else {
+            const { data: profile } = await supabase
+              .from('profiles').select('company_id').eq('id', getUserId).maybeSingle();
+            propertiesCompanyId = profile?.company_id ?? null;
+            if (!propertiesCompanyId) {
+              return new Response(JSON.stringify({ error: 'Forbidden' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+              });
+            }
+            cacheKey = `properties:company:${propertiesCompanyId}`;
+          }
+        }
+
+        const cached = cache.get(cacheKey);
         if (cached && cached.expires > Date.now()) {
           return new Response(
             JSON.stringify({ data: cached.data, cached: true }),
@@ -94,7 +116,7 @@ serve(async (req) => {
               headers: {
                 "Content-Type": "application/json",
                 "Access-Control-Allow-Origin": "*",
-                "Cache-Control": `public, max-age=${Math.floor((cached.expires - Date.now()) / 1000)}`,
+                "Cache-Control": table === 'properties' ? 'private, no-store' : `public, max-age=${Math.floor((cached.expires - Date.now()) / 1000)}`,
                 "X-Cache": "HIT",
               },
             }
@@ -140,9 +162,11 @@ serve(async (req) => {
             .limit(50);
           data = technicians;
         } else if (table === "properties") {
-          const { data: properties } = await supabase
+          let propertiesQuery = supabase
             .from("properties")
-            .select("id, name, address, city_id, district_id, type, status")
+            .select("id, name, address, city_id, district_id, type, status");
+          if (propertiesCompanyId) propertiesQuery = propertiesQuery.eq("company_id", propertiesCompanyId);
+          const { data: properties } = await propertiesQuery
             .order("created_at", { ascending: false })
             .limit(100);
           data = properties;
@@ -150,7 +174,7 @@ serve(async (req) => {
 
         // Cache the result
         const ttl = CACHE_TTL[table as keyof typeof CACHE_TTL] || 900;
-        cache.set(key, {
+        cache.set(cacheKey, {
           data,
           expires: Date.now() + ttl * 1000,
         });
@@ -159,7 +183,7 @@ serve(async (req) => {
           headers: {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
-            "Cache-Control": `public, max-age=${ttl}`,
+            "Cache-Control": table === 'properties' ? 'private, no-store' : `public, max-age=${ttl}`,
             "X-Cache": "MISS",
           },
         });

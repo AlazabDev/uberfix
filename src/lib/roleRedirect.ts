@@ -263,11 +263,15 @@ export async function completeFirstTimeOnboarding(requestedRole: UserRole = 'cus
   const roles = ((row?.roles || []) as string[]).filter(Boolean) as UserRole[];
   const primary = (row?.primary_role as UserRole) || determinePrimaryRole(roles);
   clearPendingOAuthContext();
+  // صلاحية الفني تُمنح بعد اعتماد الإدارة فقط؛ من اختار «فني» يُوجَّه لتقديم طلب التسجيل.
+  const awaitingTechnicianApproval = safeRole === 'technician' && !roles.includes('technician');
   return {
     roles: roles.length ? roles : [primary],
     primaryRole: primary,
     isNewUser: Boolean(row?.is_new_user),
-    redirectPath: ROLE_DASHBOARDS[primary] || DEFAULT_DASHBOARD,
+    redirectPath: awaitingTechnicianApproval
+      ? '/technicians/register'
+      : ROLE_DASHBOARDS[primary] || DEFAULT_DASHBOARD,
   };
 }
 

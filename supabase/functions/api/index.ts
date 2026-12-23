@@ -324,6 +324,33 @@ app.post('/agent/tick', (c) => {
   return handleAgentTick(c.req.raw);
 });
 
+/**
+ * مسارات الذكاء الاصطناعي مدفوعة بالاستهلاك: لا تُنفَّذ إلا لمستخدم مسجّل،
+ * أو مستهلك API بمفتاح صالح، أو مهمة خادم موثوقة. مفتاح anon لا يكفي.
+ */
+async function requireAiCaller(): Promise<Response | null> {
+  const { apiKey, authHeader } = ctx();
+  if (apiKey) {
+    const consumer = await findApiConsumer(supabaseAdmin, apiKey);
+    if (consumer) return null;
+    return jsonError(401, 'Invalid or inactive API key', 'مفتاح API غير صالح أو معطل');
+  }
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (token) {
+    if (SUPABASE_SERVICE_ROLE_KEY && token === SUPABASE_SERVICE_ROLE_KEY) return null;
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (!error && data?.user) return null;
+  }
+  return jsonError(401, 'Authentication required', 'يجب تسجيل الدخول لاستخدام خدمات الذكاء الاصطناعي');
+}
+
+app.use('/ai/*', async (c, next) => {
+  if (c.req.method !== 'POST') return next();
+  const denied = await requireAiCaller();
+  if (denied) return denied;
+  await next();
+});
+
 app.get('/ai/health', (c) => handleAiHealth(c.req.raw));
 app.post('/ai/agent', (c) => handleAiAgent(c.req.raw));
 app.post('/ai/chat', (c) => handleAiChat(c.req.raw));

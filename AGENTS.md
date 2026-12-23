@@ -6,7 +6,8 @@
 - Property imports share a Zod-based normalization module for CSV and Excel so validation and tests use the same rules.
 - Public tracking and invoice RPCs require a confirmed phone matching the request; the shared WhatsApp OTP gate keeps customer access tied to that database check.
 - Paid voice sockets authenticate the Supabase user before upgrade; the client token travels in the websocket protocol, not the URL.
-- Paid ElevenLabs speech requires a signed-in user; guests use browser speech so public chat remains audible without server-billed synthesis.
+- Metered AI (UF.Bot chat, `/api/ai/*`, ElevenLabs speech) requires a signed-in user or a valid API consumer; the anon key is never an identity, so paid services stay unreachable anonymously.
+- The technician role is granted only by management approval; self-service onboarding never writes it, so role-gated tables cannot be reached by self-selection.
 - User-triggered outbound email, SMS, and WhatsApp share saved-contact checks; trusted service-role workflows remain server-only.
 - Property QR detail links use authenticated issuance and domain-separated HMAC tokens; legacy links retain request submission without exposing property details.
 - Payment links require verified customer ownership or finance authorization, and API consumers remain pinned to their company and branch.

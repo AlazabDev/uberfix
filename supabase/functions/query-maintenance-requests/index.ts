@@ -51,13 +51,21 @@ async function validateJWT(req: Request): Promise<{ valid: boolean; userId?: str
   return { valid: true, userId: user.id };
 }
 
-async function isStaff(supabase: any, userId: string): Promise<boolean> {
+/** Staff scope: owner/admin see every company; other staff are pinned to their own company. */
+async function resolveStaffScope(
+  supabase: any,
+  userId: string,
+): Promise<{ isStaff: boolean; isGlobal: boolean; companyId: string | null }> {
   const { data } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", userId)
     .in("role", ["admin", "manager", "staff", "owner", "dispatcher"]);
-  return Array.isArray(data) && data.length > 0;
+  const roles: string[] = Array.isArray(data) ? data.map((r: { role: string }) => r.role) : [];
+  if (!roles.length) return { isStaff: false, isGlobal: false, companyId: null };
+  if (roles.some((r) => r === "owner" || r === "admin")) return { isStaff: true, isGlobal: true, companyId: null };
+  const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", userId).maybeSingle();
+  return { isStaff: true, isGlobal: false, companyId: profile?.company_id ?? null };
 }
 
 Deno.serve(async (req) => {
@@ -76,6 +84,7 @@ Deno.serve(async (req) => {
     let callerUserId: string | null = null;
     let callerIsStaff = false;
     let apiConsumer: { company_id: string | null; branch_id: string | null } | null = null;
+    let staffScope: { isGlobal: boolean; companyId: string | null } | null = null;
 
     if (apiKey) {
       const apiKeyResult = await validateApiKey(supabase, apiKey);
@@ -99,7 +108,11 @@ Deno.serve(async (req) => {
       }
       authenticated = true;
       callerUserId = jwtResult.userId ?? null;
-      callerIsStaff = callerUserId ? await isStaff(supabase, callerUserId) : false;
+      if (callerUserId) {
+        const scope = await resolveStaffScope(supabase, callerUserId);
+        callerIsStaff = scope.isStaff;
+        if (scope.isStaff) staffScope = { isGlobal: scope.isGlobal, companyId: scope.companyId };
+      }
     }
 
     if (!authenticated) {
@@ -146,6 +159,15 @@ Deno.serve(async (req) => {
       }
       query = query.eq("company_id", apiConsumer.company_id);
       if (apiConsumer.branch_id) query = query.eq("branch_id", apiConsumer.branch_id);
+    } else if (!staffScope?.isGlobal) {
+      // Signed-in staff (not owner/admin) only see their own company's requests.
+      if (!staffScope?.companyId) {
+        return new Response(JSON.stringify({ success: false, error: "User has no company scope" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      query = query.eq("company_id", staffScope.companyId);
     }
 
     // Apply filters

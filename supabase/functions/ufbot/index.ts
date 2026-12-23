@@ -85,6 +85,25 @@ serve(async (req) => {
       });
     }
 
+    // المساعد يعمل على خدمة ذكاء اصطناعي مدفوعة بالاستهلاك: يتطلب مستخدمًا مسجّلًا.
+    // مفتاح anon العام لا يُعد هوية.
+    const callerAuth = req.headers.get('Authorization') ?? '';
+    const callerToken = callerAuth.replace(/^Bearer\s+/i, '').trim();
+    let signedInUserId: string | null = null;
+    if (callerToken && callerToken !== (Deno.env.get('SUPABASE_ANON_KEY') || '')) {
+      const authClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: authData } = await authClient.auth.getUser(callerToken);
+      signedInUserId = authData?.user?.id ?? null;
+    }
+    if (!signedInUserId) {
+      return new Response(
+        JSON.stringify({ error: 'sign_in_required', message: 'سجّل الدخول لاستخدام المساعد الذكي' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { messages: rawMessages, session_id } = await req.json();
     const chatMessages = Array.isArray(rawMessages)
       ? rawMessages
