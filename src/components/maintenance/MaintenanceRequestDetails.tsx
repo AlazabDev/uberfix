@@ -6,6 +6,7 @@ import { Calendar, DollarSign, MapPin, Phone, User, FileText, Image as ImageIcon
 import { SLAIndicator } from "./SLAIndicator";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RequestStatusTimeline } from "./RequestStatusTimeline";
+import { RequestRecords } from "./RequestRecords";
 import { WorkflowDiagram } from "@/components/workflow/WorkflowDiagram";
 import { ApprovalManager } from "@/components/workflow/ApprovalManager";
 
@@ -34,6 +35,7 @@ interface MaintenanceRequestDetailsProps {
     vendor_notes?: string | null;
     estimated_cost?: number | null;
     actual_cost?: number | null;
+    property_id?: string | null;
     completion_photos?: string[];
     rating?: number | null;
   };
@@ -348,14 +350,9 @@ export function MaintenanceRequestDetails({ request }: MaintenanceRequestDetails
           />
         </TabsContent>
 
-        {/* Materials Tab - Feature Coming Soon */}
+        {/* Materials Tab */}
         <TabsContent value="materials" className="mt-6 space-y-4">
-          <Alert>
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              نظام طلبات المواد قيد التطوير حالياً
-            </AlertDescription>
-          </Alert>
+          <RequestRecords request={request} section="materials" />
         </TabsContent>
 
         {/* Approvals Tab */}
@@ -380,14 +377,10 @@ export function MaintenanceRequestDetails({ request }: MaintenanceRequestDetails
           </div>
         </TabsContent>
 
-        {/* Reports Tab - Feature Coming Soon */}
+        {/* Reports Tab */}
         <TabsContent value="reports" className="mt-6 space-y-4">
-          <Alert>
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              نظام إنشاء التقارير قيد التطوير حالياً
-            </AlertDescription>
-          </Alert>
+          <RequestRecords request={request} />
+          <RequestRecords request={request} section="attachments" />
         </TabsContent>
       </Tabs>
     </div>

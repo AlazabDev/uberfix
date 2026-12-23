@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import type { MaintenanceRequest } from "@/types/maintenance";
 
-export function RequestRecords({ request, section = "summary" }: { request: MaintenanceRequest; section?: "summary" | "materials" | "attachments" }) {
+export function RequestRecords({ request, section = "summary" }: { request: Pick<MaintenanceRequest, "id"> & { property_id?: string | null; actual_cost?: number | null }; section?: "summary" | "materials" | "attachments" }) {
   const materials = useQuery({ queryKey: ["request-materials", request.id], enabled: section === "materials" || section === "summary", queryFn: async () => { const {data,error} = await supabase.from("maintenance_request_items").select("*").eq("request_id",request.id).order("line_no").limit(1000); if(error) throw error; return data; } });
   const invoices = useQuery({ queryKey:["request-invoices",request.id], enabled: section === "summary", queryFn: async()=>{const {data,error}=await supabase.from("invoices").select("id,invoice_number,total_amount,currency,status,paid_at").eq("request_id",request.id).limit(100); if(error) throw error; return data;} });
   const property = useQuery({queryKey:["request-property",request.property_id],enabled:section === "summary" && !!request.property_id,queryFn:async()=>{const {data,error}=await supabase.from("properties").select("id,name,address,city_id,district_id").eq("id",request.property_id || "").maybeSingle();if(error)throw error;return data;}});

@@ -9,7 +9,7 @@
  * وكلاء الذكاء الاصطناعي يستخدمون /functions/v1/mcp بدلاً من هذا الباب.
  * منطق الأعمال يعيش في _shared/core ويشترك فيه البابان.
  */
-import { Hono } from 'npm:hono@4.6.14';
+import { Hono } from 'npm:hono@^4.6.14';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import { corsHeaders } from '../_shared/cors.ts';
