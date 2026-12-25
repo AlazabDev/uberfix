@@ -14,18 +14,15 @@ serve(async (req) => {
     const formData = await req.formData();
     const body = Object.fromEntries(formData);
 
-    console.log('🚨 Twilio Fallback triggered:', body);
+    console.log('🚨 Twilio Fallback triggered', { messageSid: body.MessageSid, errorCode: body.ErrorCode });
 
     // Log the error details
     const errorLog = {
       timestamp: new Date().toISOString(),
-      from: body.From,
-      to: body.To,
       messageSid: body.MessageSid,
       errorCode: body.ErrorCode,
       errorMessage: body.ErrorMessage,
       originalUrl: body.OriginalUrl,
-      body: JSON.stringify(body),
     };
 
     console.error('Twilio Fallback Error:', errorLog);

@@ -360,7 +360,7 @@ export default function TechnicianApprovalQueue() {
                             if (!isFullUrl) {
                               const { data, error } = await supabase.storage
                                 .from('technician-registration-docs')
-                                .createSignedUrl(doc.file_url, 60 * 10);
+                                .createSignedUrl(doc.file_url, 60);
                               if (error || !data) {
                                 toast({ title: 'تعذر فتح الملف', description: error?.message, variant: 'destructive' });
                                 return;

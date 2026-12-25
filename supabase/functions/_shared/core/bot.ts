@@ -212,7 +212,7 @@ export async function handleBot(req: Request): Promise<Response> {
         result = await handleFindNearestBranch(supabase, payload);
         break;
       case 'collect_customer_info':
-        result = await handleCollectCustomerInfo(supabase, payload, session_id);
+        result = await handleCollectCustomerInfo(supabase, payload, session_id, caller);
         break;
       case 'get_quote':
         result = await handleGetQuote(supabase, payload, metadata);
@@ -494,7 +494,7 @@ async function handleUpdateRequest(supabase: any, payload: any, consumerId: stri
   // جلب الطلب الحالي للتحقق
   const { data: current, error: fetchErr } = await supabase
     .from('maintenance_requests')
-    .select('id, status, workflow_stage, workflow_stage_v2, client_phone, branch_id, company_id')
+    .select('id, status, workflow_stage, workflow_stage_v2, client_phone, branch_id, company_id, created_by')
     .eq('id', request_id)
     .maybeSingle();
 
@@ -502,16 +502,17 @@ async function handleUpdateRequest(supabase: any, payload: any, consumerId: stri
   if (!verifyCompanyScope(caller, current)) {
     return { success: false, error: 'الطلب غير موجود' };
   }
+  // تعديل طلب عميل يتطلب هوية مُثبتة: موظف، مستهلك API موثق،
+  // أو مستخدم مسجّل أنشأ الطلب أو يملك هاتفًا مؤكدًا يطابق هاتف الطلب.
+  // رقم هاتف يرسله المتصل لا يكفي لإثبات الملكية.
   if (!caller.isStaff && !caller.isApiConsumer) {
-    const sent = typeof client_phone === 'string' ? client_phone.replace(/\D/g, '') : '';
-    if (sent.length < 9 || !current.client_phone?.replace(/\D/g, '').endsWith(sent.slice(-9))) {
-      return { success: false, error: 'غير مصرح بالوصول إلى هذا الطلب' };
+    if (!caller.userId) {
+      return { success: false, error: 'يجب تسجيل الدخول لتعديل الطلب' };
     }
+    const ownsRequest = current.created_by === caller.userId
+      || (!!caller.verifiedPhone && phonesMatch(caller.verifiedPhone, current.client_phone));
+    if (!ownsRequest) return { success: false, error: 'غير مصرح بالوصول إلى هذا الطلب' };
   }
-
-  // حماية إلزامية: يجب إثبات الملكية بالهاتف إن لم يكن المتصل موظفًا/مستهلك API
-  const own = verifyOwnership(caller, client_phone, current.client_phone);
-  if (!own.ok) return { success: false, error: own.error };
 
   // منع التعديل في المراحل النهائية (workflow_stage_v2 هو مصدر الحقيقة)
   const currentStage = current.workflow_stage_v2 ?? current.workflow_stage;
@@ -827,21 +828,29 @@ async function handleFindNearestBranch(supabase: any, payload: any) {
 }
 
 /** جمع/تحديث معلومات العميل (upsert في customer_profiles أو session) */
-async function handleCollectCustomerInfo(supabase: any, payload: any, sessionId?: string) {
+async function handleCollectCustomerInfo(supabase: any, payload: any, sessionId: string | undefined, caller: CallerCtx) {
   const { client_phone, client_name, client_email, location, latitude, longitude, preferred_branch_id, notes } = payload;
 
   if (!client_phone) return { success: false, error: 'client_phone مطلوب لتعريف العميل' };
 
   const phoneNorm = client_phone.replace(/\D/g, '');
 
-  // ابحث في maintenance_requests السابقة عن العميل (best-effort fallback لو لا يوجد جدول profiles منفصل)
-  const { data: prior } = await supabase
-    .from('maintenance_requests')
-    .select('client_name, client_email, client_phone, location')
-    .ilike('client_phone', `%${phoneNorm.slice(-9)}%`)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // بيانات عميل سابق تُعاد فقط لمتصل مُثبت الهوية: موظف، مستهلك API موثق،
+  // أو مستخدم مسجّل هاتفه المؤكد هو نفس الرقم. رقم يرسله المتصل لا يكفي.
+  const provenIdentity = caller.isStaff || caller.isApiConsumer
+    || (!!caller.verifiedPhone && phonesMatch(caller.verifiedPhone, client_phone));
+  let prior: { client_name?: string | null; client_email?: string | null; client_phone?: string | null; location?: string | null } | null = null;
+  if (provenIdentity) {
+    let priorQuery = supabase
+      .from('maintenance_requests')
+      .select('client_name, client_email, client_phone, location')
+      .ilike('client_phone', `%${phoneNorm.slice(-9)}%`);
+    if ((caller.isStaff || caller.isApiConsumer) && !caller.isGlobalStaff && caller.companyId) {
+      priorQuery = priorQuery.eq('company_id', caller.companyId);
+    }
+    const { data } = await priorQuery.order('created_at', { ascending: false }).limit(1).maybeSingle();
+    prior = data ?? null;
+  }
 
   // جلسة البوت — حفظ السياق
   if (sessionId) {

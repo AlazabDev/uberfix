@@ -97,3 +97,35 @@ export async function getKnownRecipientContacts(
 
   return contacts;
 }
+
+/** هل الطلب يخص هذا الرقم؟ يمنع ربط رسالة بطلب عميل آخر. */
+export async function requestBelongsToPhone(db: any, requestId: unknown, rawPhone: unknown): Promise<boolean> {
+  if (typeof requestId !== 'string' || !UUID_RE.test(requestId)) return false;
+  const { data, error } = await db
+    .from('maintenance_requests')
+    .select('client_phone')
+    .eq('id', requestId)
+    .maybeSingle();
+  if (error || !data) return false;
+  return phonesMatch(data.client_phone, rawPhone);
+}
+
+/** هل المستلم مرتبط بالطلب (صاحبه أو الفني المسند إليه)؟ */
+export async function isRecipientLinkedToRequest(db: any, recipientId: unknown, requestId: unknown): Promise<boolean> {
+  if (typeof recipientId !== 'string' || !UUID_RE.test(recipientId)) return false;
+  if (typeof requestId !== 'string' || !UUID_RE.test(requestId)) return false;
+  const { data: request, error } = await db
+    .from('maintenance_requests')
+    .select('customer_id, created_by, assigned_technician_id')
+    .eq('id', requestId)
+    .maybeSingle();
+  if (error || !request) return false;
+  if ([request.customer_id, request.created_by, request.assigned_technician_id].includes(recipientId)) return true;
+  if (!request.assigned_technician_id) return false;
+  const { data: technician } = await db
+    .from('technician_profiles')
+    .select('user_id')
+    .eq('id', request.assigned_technician_id)
+    .maybeSingle();
+  return !!technician?.user_id && technician.user_id === recipientId;
+}

@@ -1,3 +1,4 @@
+import { toServerRoleMessages } from './ai/untrusted-history.ts';
 /**
  * AI engine: thin handlers for /gateway/ai/* routes.
  * Logs every session into public.ai_sessions.
@@ -92,7 +93,8 @@ export async function handleAiAgent(req: Request): Promise<Response> {
 export async function handleAiChat(req: Request): Promise<Response> {
   if (!AZURE.configured) return json({ error: 'Azure OpenAI not configured' }, 503);
   const body = await req.json().catch(() => ({}));
-  const messages = sanitizeChatMessages(body.messages, body.prompt);
+  const messages = toServerRoleMessages(sanitizeChatMessages(body.messages, body.prompt));
+  if (!messages.length) return json({ error: 'A user message is required' }, 400);
   const caller = await resolveCaller(req);
   try {
     const r = await chatCompletion({
@@ -121,7 +123,8 @@ export async function handleAiChat(req: Request): Promise<Response> {
 export async function handleAiStream(req: Request): Promise<Response> {
   if (!AZURE.configured) return json({ error: 'Azure OpenAI not configured' }, 503);
   const body = await req.json().catch(() => ({}));
-  const messages = sanitizeChatMessages(body.messages, body.prompt);
+  const messages = toServerRoleMessages(sanitizeChatMessages(body.messages, body.prompt));
+  if (!messages.length) return json({ error: 'A user message is required' }, 400);
   const caller = await resolveCaller(req);
   try {
     const upstream = await chatCompletionStream({
@@ -184,7 +187,8 @@ export async function handleAiSummarize(req: Request): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const text = String(body.text ?? '').trim();
   if (!text) return json({ error: 'text is required' }, 400);
-  const max = Number(body.max_chars ?? 400);
+  const requestedMax = Math.trunc(Number(body.max_chars ?? 400));
+  const max = Number.isFinite(requestedMax) ? Math.min(Math.max(requestedMax, 50), 2000) : 400;
 
   const caller = await resolveCaller(req);
   try {
@@ -194,6 +198,7 @@ export async function handleAiSummarize(req: Request): Promise<Response> {
         { role: 'user', content: text },
       ],
       temperature: 0.2,
+      max_tokens: Math.min(4000, max * 2),
     });
     const summary = r.choices?.[0]?.message?.content ?? '';
     await logSession({

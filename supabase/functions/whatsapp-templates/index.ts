@@ -3,6 +3,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -950,6 +951,24 @@ serve(async (req) => {
         const cleanPhone = phone.replace(/[\s\-\(\)]/g, "");
         if (!/^\+?\d{10,15}$/.test(cleanPhone)) {
           return new Response(JSON.stringify({ error: "Invalid phone number format" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        // رسالة الاختبار تُرسل فقط لرقم محفوظ في النظام (عميل، مزود خدمة أو مستخدم)، لا لأي رقم يكتبه المرسل.
+        if (!await hasKnownPhoneContact(supabase, cleanPhone)) {
+          return new Response(JSON.stringify({ error: "Test messages can only be sent to a phone number saved in UberFix" }), {
+            status: 403,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        // معاملات القالب: نصوص قصيرة محدودة العدد.
+        const parameterLists = [parameters?.header, parameters?.body].filter((list) => list !== undefined && list !== null);
+        if (parameterLists.some((list) => !Array.isArray(list) || list.length > 10 ||
+            list.some((value: unknown) => typeof value !== "string" || value.length > 300))) {
+          return new Response(JSON.stringify({ error: "Template parameters must be up to 10 short texts" }), {
             status: 400,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });

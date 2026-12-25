@@ -87,7 +87,7 @@ serve(async (req) => {
     const token = url.searchParams.get("hub.verify_token");
     const challenge = url.searchParams.get("hub.challenge");
 
-    console.log("[Webhook] Verification request:", { mode, token, challenge });
+    console.log("[Webhook] Verification request:", { mode, hasToken: !!token, hasChallenge: !!challenge });
 
     if (mode === "subscribe" && token === WHATSAPP_VERIFY_TOKEN) {
       console.log("[Webhook] Verification successful");

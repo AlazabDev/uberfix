@@ -577,7 +577,6 @@ async function getNextScreen(
         const description = (data.more_details as string) || "";
 
         console.log("📋 Creating request:", {
-          requester_name,
           maintenance_type,
           branch_id,
           priority,

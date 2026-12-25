@@ -30,7 +30,7 @@ interface Consumer {
   rate_limit_per_minute: number;
   allowed_origins: string[] | null;
   api_key_prefix: string | null;
-  client_secret_hash: string | null;
+  has_client_secret: boolean | null;
   scopes: string[];
   auth_type: string;
   storage_target: string;
@@ -74,7 +74,7 @@ export function ConsumersPanel() {
     setLoading(true);
     const { data, error } = await supabase
       .from('api_consumers')
-      .select('id,name,channel,is_active,rate_limit_per_minute,allowed_origins,api_key_prefix,client_secret_hash,scopes,auth_type,storage_target,last_used_at,last_rotated_at,total_requests,created_at')
+      .select('id,name,channel,is_active,rate_limit_per_minute,allowed_origins,api_key_prefix,has_client_secret,scopes,auth_type,storage_target,last_used_at,last_rotated_at,total_requests,created_at')
       .order('created_at', { ascending: false });
     if (error) {
       toast({ title: 'تعذر التحميل', description: error.message, variant: 'destructive' });
@@ -234,7 +234,7 @@ export function ConsumersPanel() {
                       <Badge variant={it.auth_type === 'oauth2' ? 'default' : 'secondary'}>
                         {it.auth_type}
                       </Badge>
-                      {it.client_secret_hash && (
+                      {it.has_client_secret && (
                         <ShieldCheck className="h-3 w-3 inline mr-1 text-emerald-600" />
                       )}
                     </TableCell>

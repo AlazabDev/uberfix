@@ -71,7 +71,7 @@ export async function streamFoundryAgent(
   const history = messages
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .slice(-20)
-    .map((m) => ({ type: 'message', role: m.role, content: m.content.slice(0, 3000) }));
+    .map((m) => ({ type: 'message', role: m.role, content: m.content.slice(0, 50000) }));
   const toolsItem = { type: 'additional_tools', role: 'developer', tools: APP_TOOLS };
   const firstInput: unknown[] = [toolsItem, { type: 'message', role: 'developer', content: contextNote(ctx.userId, ctx.roles) }, ...history];
 

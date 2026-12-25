@@ -58,6 +58,12 @@ const handler = async (req: Request): Promise<Response> => {
 
     const { profileId, action, rejectionReason, reviewerNotes }: ApprovalRequest = await req.json();
 
+    // سبب الرفض يُرسل للمتقدم باسم الشركة: نص قصير بلا روابط أو بريد أو أرقام هواتف.
+    const reasonText = typeof rejectionReason === 'string' ? rejectionReason.replace(/\s+/g, ' ').trim() : '';
+    if (reasonText.length > 300 || /(https?:\/\/|www\.|@|[0-9٠-٩]{7,})/i.test(reasonText)) {
+      throw new Error('سبب الرفض يجب ألا يتجاوز 300 حرف وألا يحتوي روابط أو بريدًا إلكترونيًا أو أرقام هواتف');
+    }
+
     console.log(`Processing ${action} for profile ${profileId}`);
 
     // Get technician profile
@@ -83,7 +89,7 @@ const handler = async (req: Request): Promise<Response> => {
           status: 'rejected',
           reviewed_at: new Date().toISOString(),
           reviewed_by: user.id,
-          rejection_reason: rejectionReason,
+          rejection_reason: reasonText || null,
           reviewer_notes: reviewerNotes,
         })
         .eq('id', profileId);
@@ -100,7 +106,7 @@ const handler = async (req: Request): Promise<Response> => {
           channels: ['email', 'sms', 'in_app'],
           data: {
             technician_name: techProfile.full_name,
-            rejection_reason: rejectionReason || 'لم يتم تحديد سبب',
+            rejection_reason: reasonText || 'لم يتم تحديد سبب',
           },
         },
       });

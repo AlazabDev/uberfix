@@ -76,7 +76,7 @@ serve(async (req) => {
       );
     }
 
-    console.log(`📍 Calculating route from (${origin.lat}, ${origin.lng}) to (${destination.lat}, ${destination.lng})`);
+    console.log('📍 Calculating route');
 
     // Call Google Maps Directions API
     const url = new URL('https://maps.googleapis.com/maps/api/directions/json');

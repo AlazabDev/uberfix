@@ -11,4 +11,8 @@
 - User-triggered outbound email, SMS, and WhatsApp share saved-contact checks; trusted service-role workflows remain server-only.
 - Property QR detail links use authenticated issuance and domain-separated HMAC tokens; legacy links retain request submission without exposing property details.
 - Payment links require verified customer ownership or finance authorization, and API consumers remain pinned to their company and branch.
-- WhatsApp conversion events use a dedicated Edge Function and service-role-only tables; eligible attribution and explicit consent gate every send.
+- WhatsApp conversion events use a dedicated Edge Function and service-role-only tables; eligible attribution and explicit consent gate every send, and the destination dataset must equal the server-side approved one.
+- AI message roles are set by the server; client-sent history reaches the model only as quoted user context (`_shared/core/ai/untrusted-history.ts`), and voice frames are rebuilt server-side — so callers cannot forge assistant or system turns.
+- Credential and raw-payload columns (API keys, secrets, gateway request bodies) are not selectable by signed-in roles; admin screens select explicit columns — `select('*')` on those tables fails by design.
+- Caller-supplied values in customer-facing template messages pass format validators, and recipients and request links are bound to saved contacts — so staff tools cannot repurpose company templates.
+- Property QR tokens are signed with the property's `qr_token_version`; raising it revokes earlier codes, while version 1 stays compatible with codes already printed.

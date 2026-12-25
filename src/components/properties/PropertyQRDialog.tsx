@@ -28,6 +28,8 @@ export function PropertyQRDialog({
   const [qrUrl, setQrUrl] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
   const [qrError, setQrError] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
@@ -66,7 +68,30 @@ export function PropertyQRDialog({
     })();
 
     return () => { cancelled = true; };
-  }, [open, propertyId, language]);
+  }, [open, propertyId, language, reloadKey]);
+
+  // يوقف كل الرموز الصادرة سابقًا لهذا العقار عن عرض بياناته، ثم يُصدر رمزًا جديدًا.
+  const revokeOldCodes = async () => {
+    const confirmed = window.confirm(
+      language === "ar"
+        ? "سيتوقف كل رمز QR صدر سابقًا لهذا العقار عن عرض بياناته، وستحتاج إلى طباعة الرمز الجديد. هل تريد المتابعة؟"
+        : "Every QR code issued earlier for this property will stop showing its details, and the new code must be printed. Continue?",
+    );
+    if (!confirmed) return;
+    setRevoking(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("get-property-for-qr", {
+        body: { action: "revoke_qr_tokens", propertyId },
+      });
+      if (error || typeof data?.token !== "string") throw error || new Error("QR revoke failed");
+      setReloadKey((key) => key + 1);
+      toast.success(language === "ar" ? "تم إبطال الرموز السابقة وإصدار رمز جديد" : "Old codes revoked and a new code issued");
+    } catch {
+      toast.error(language === "ar" ? "تعذّر إبطال الرموز السابقة" : "Could not revoke old codes");
+    } finally {
+      setRevoking(false);
+    }
+  };
 
   const copyToClipboard = () => {
     if (!qrUrl) return;
@@ -378,6 +403,17 @@ export function PropertyQRDialog({
               {language === "ar" ? "ملصق طباعة" : "Print Poster"}
             </Button>
           </div>
+
+          <Button
+            onClick={revokeOldCodes}
+            disabled={qrLoading || revoking || !qrUrl}
+            variant="ghost"
+            size="sm"
+            className="w-full text-destructive hover:text-destructive"
+          >
+            {revoking && <Loader2 className="ml-1 h-4 w-4 animate-spin" />}
+            {language === "ar" ? "إبطال الرموز السابقة وإصدار رمز جديد" : "Revoke old codes and issue a new one"}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

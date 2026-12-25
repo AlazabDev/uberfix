@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
-import { contactFieldsMatch, getKnownRecipientContacts } from "../_shared/contact-authorization.ts";
+import { contactFieldsMatch, isRecipientLinkedToRequest, getKnownRecipientContacts } from "../_shared/contact-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -337,8 +337,10 @@ const handler = async (req: Request): Promise<Response> => {
       });
     }
     const isServiceRole = token === supabaseServiceKey;
+    let callerUserId: string | null = null;
     if (!isServiceRole) {
       const { data: { user }, error: userErr } = await supabase.auth.getUser(token);
+      callerUserId = user?.id ?? null;
       if (userErr || !user) {
         return new Response(JSON.stringify({ error: "Invalid token" }), {
           status: 401,
@@ -369,6 +371,14 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     if (!isServiceRole) {
+      // الإشعار داخل التطبيق من موظف: لحسابه هو أو لطرف مرتبط بالطلب فقط (صاحبه أو الفني المسند).
+      if (channels.includes('in_app') && requestData.recipient_id !== callerUserId &&
+          !await isRecipientLinkedToRequest(supabase, requestData.recipient_id, requestData.request_id)) {
+        return new Response(JSON.stringify({ error: 'Recipient is not linked to this account or request' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
       const needsEmail = channels.includes('email') && !!requestData.recipient_email;
       const needsPhone = channels.some((channel) => channel === 'sms' || channel === 'whatsapp') && !!requestData.recipient_phone;
       if (needsEmail || needsPhone) {
@@ -383,7 +393,7 @@ const handler = async (req: Request): Promise<Response> => {
       }
     }
 
-    console.log('Processing notification:', requestData);
+    console.log('Processing notification', { type: requestData.type, channels });
 
     const template = messageTemplates[requestData.type];
     if (!template) {

@@ -62,7 +62,7 @@ async function fetchLeadData(leadgenId: string, accessToken: string): Promise<an
   }
   
   const data = await response.json();
-  console.log('Lead data fetched:', JSON.stringify(data).substring(0, 500));
+  console.log('Lead data fetched', { fields: Array.isArray(data?.field_data) ? data.field_data.length : 0 });
   
   return data;
 }
@@ -143,7 +143,7 @@ async function createMaintenanceRequest(
       branch_id: branch.id,
     };
 
-    console.log('Creating maintenance request:', JSON.stringify(requestData));
+    console.log('Creating maintenance request from lead', { company_id: requestData.company_id, branch_id: requestData.branch_id });
 
     const { data, error } = await supabase
       .from('maintenance_requests')
@@ -179,7 +179,7 @@ serve(async (req) => {
       const token = url.searchParams.get("hub.verify_token");
       const challenge = url.searchParams.get("hub.challenge");
 
-      console.log("Webhook verification request:", { mode, token, challenge });
+      console.log("Webhook verification request:", { mode, hasToken: !!token, hasChallenge: !!challenge });
 
       const verifyToken = Deno.env.get("FACEBOOK_LEADS_VERIFY_TOKEN") || Deno.env.get("WHATSAPP_VERIFY_TOKEN");
       

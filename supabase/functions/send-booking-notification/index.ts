@@ -41,6 +41,9 @@ const serviceTypeLabels: Record<string, string> = {
   'other': 'أخرى',
 };
 
+// التنبيه يُرسل فقط لحجز أُنشئ للتو؛ معرّف حجز قديم لا يعيد تشغيله.
+const BOOKING_ALERT_WINDOW_MS = 10 * 60 * 1000;
+
 const handler = async (req: Request): Promise<Response> => {
   console.log("Received booking notification request");
 
@@ -64,12 +67,14 @@ const handler = async (req: Request): Promise<Response> => {
     );
     const { data: booking, error: fetchErr } = await admin
       .from('consultation_bookings')
-      .select('id, full_name, email, phone, service_type, preferred_date, preferred_time, message')
+      .select('id, full_name, email, phone, service_type, preferred_date, preferred_time, message, created_at')
       .eq('id', booking_id)
       .maybeSingle();
-    if (fetchErr || !booking) {
-      return new Response(JSON.stringify({ error: 'Booking not found' }), {
-        status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    // رد موحّد لا يكشف وجود الحجز من عدمه.
+    const createdAtMs = booking ? Date.parse(booking.created_at) : NaN;
+    if (fetchErr || !booking || !Number.isFinite(createdAtMs) || Date.now() - createdAtMs > BOOKING_ALERT_WINDOW_MS) {
+      return new Response(JSON.stringify({ success: true, already_processed: true }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
 

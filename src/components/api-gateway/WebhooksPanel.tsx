@@ -77,7 +77,7 @@ export function WebhooksPanel() {
   const load = async () => {
     setLoading(true);
     const [s, c, d] = await Promise.all([
-      supabase.from('api_webhook_subscriptions').select('*').order('created_at', { ascending: false }),
+      supabase.from('api_webhook_subscriptions').select('id,consumer_id,endpoint_url,event_types,is_active,description,last_delivery_at,last_delivery_status,failure_count,created_at,updated_at').order('created_at', { ascending: false }),
       supabase.from('api_consumers').select('id,name').order('name'),
       supabase.from('api_webhook_deliveries').select('*').order('created_at', { ascending: false }).limit(50),
     ]);

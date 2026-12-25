@@ -1,3 +1,4 @@
+import { sanitizeClientFrame } from './client-frames.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 /**
@@ -42,11 +43,6 @@ async function getToken(): Promise<string> {
   cached = { value: data.access_token, exp: Date.now() + data.expires_in * 1000 };
   return cached.value;
 }
-
-const ALLOWED_CLIENT_TYPES = new Set([
-  'session.update', 'input_audio_buffer.append', 'input_audio_buffer.clear', 'input_audio_buffer.commit',
-  'conversation.item.create', 'response.create', 'response.cancel',
-]);
 
 Deno.serve(async (req) => {
   if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -101,11 +97,10 @@ Deno.serve(async (req) => {
 
   client.onmessage = (ev) => {
     if (typeof ev.data !== 'string' || ev.data.length > MAX_FRAME) return;
-    let type = '';
-    try { type = JSON.parse(ev.data).type; } catch { return; }
-    if (!ALLOWED_CLIENT_TYPES.has(type)) return;
-    if (upstream?.readyState === WebSocket.OPEN) upstream.send(ev.data);
-    else if (pending.length < 200) pending.push(ev.data);
+    const frame = sanitizeClientFrame(ev.data);
+    if (!frame) return;
+    if (upstream?.readyState === WebSocket.OPEN) upstream.send(frame);
+    else if (pending.length < 200) pending.push(frame);
   };
   client.onclose = () => {
     ACTIVE_USERS.delete(user.id);

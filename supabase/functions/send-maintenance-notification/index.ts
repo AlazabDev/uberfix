@@ -1,3 +1,4 @@
+import { cleanAppointmentFields } from './appointment-fields.ts';
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { Resend } from "https://esm.sh/resend@4.0.0";
@@ -813,6 +814,8 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const body: NotificationRequest = await req.json();
+    // الموعد واسم الفني يُرسلان للعميل: تُقبل صيغة تاريخ/وقت/اسم فقط، وغيرها يُحذف.
+    Object.assign(body, cleanAppointmentFields(body));
     console.log('📤 Processing maintenance notification', { request_id: body.request_id, event_type: body.event_type });
 
     const { 

@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizePhone } from "../_shared/phone.ts";
-import { hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
+import { requestBelongsToPhone, hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
 
 /**
  * SMS Messaging via Twilio
@@ -106,7 +106,7 @@ serve(async (req) => {
     }
 
     const requestData: SMSMessageRequest = await req.json();
-    const { to, message, type = 'sms', requestId } = requestData;
+    const { to, message, type = 'sms', requestId: rawRequestId } = requestData;
 
     // التحقق من نوع الرسالة - فقط SMS مدعوم
     if (type === 'whatsapp') {
@@ -127,7 +127,7 @@ serve(async (req) => {
       );
     }
 
-    console.log('📤 Sending SMS via Twilio:', { to, requestId });
+    console.log('📤 Sending SMS via Twilio');
 
     // تنسيق وتحقق موحّد عبر _shared/phone.ts
     const toNumber = normalizePhone(to);
@@ -145,6 +145,12 @@ serve(async (req) => {
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
+
+    // ربط الرسالة بطلب يتم فقط إذا كان المستلم هو صاحب ذلك الطلب؛
+    // غير ذلك تُرسل الرسالة وتُسجَّل دون ربطها بطلب عميل آخر.
+    const requestId = isServiceRole || await requestBelongsToPhone(supabase, rawRequestId, toNumber)
+      ? rawRequestId
+      : undefined;
 
     // التحقق من طول الرسالة
     if (!validateMessage(message)) {

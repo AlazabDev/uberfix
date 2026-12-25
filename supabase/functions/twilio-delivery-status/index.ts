@@ -72,7 +72,6 @@ Deno.serve(async (req) => {
     console.log('📊 Status update:', {
       sid: statusUpdate.MessageSid,
       status: statusUpdate.MessageStatus,
-      to: statusUpdate.To,
       error: statusUpdate.ErrorCode,
     });
 

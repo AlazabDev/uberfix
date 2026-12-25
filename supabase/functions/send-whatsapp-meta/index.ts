@@ -1,3 +1,4 @@
+import { isAllowedMediaType, isSafePublicMediaUrl } from './media-url.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
@@ -185,7 +186,7 @@ serve(async (req) => {
       );
     }
 
-    console.log('📤 Sending WhatsApp via Meta:', { to: formattedTo, type, requestId });
+    console.log('📤 Sending WhatsApp via Meta:', { type, requestId });
 
     // بناء جسم الطلب حسب نوع الرسالة
     let requestBody: Record<string, unknown>;
@@ -214,6 +215,12 @@ serve(async (req) => {
       };
     } else if (mediaUrl && mediaType) {
       // رسالة وسائط
+      if (!isAllowedMediaType(mediaType) || !isSafePublicMediaUrl(mediaUrl)) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Media must be a public https link of type image, video, audio or document' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
       requestBody = {
         messaging_product: 'whatsapp',
         to: formattedTo,

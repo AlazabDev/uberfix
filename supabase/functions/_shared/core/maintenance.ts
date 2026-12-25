@@ -278,7 +278,7 @@ async function authenticateOAuthBearer(
   }
   const { data: consumer } = await supabaseAdmin
     .from('api_consumers')
-    .select('id, name, channel, is_active, rate_limit_per_minute, allowed_origins, company_id, branch_id, scopes, storage_target, metadata, total_requests')
+    .select('id, name, channel, is_active, rate_limit_per_minute, allowed_origins, company_id, branch_id, scopes, storage_target, metadata, total_requests, last_rotated_at')
     .eq('id', payload.sub)
     .eq('is_active', true)
     .maybeSingle();
@@ -288,6 +288,19 @@ async function authenticateOAuthBearer(
       consumer: null,
       payload: null,
       error: errorResponse('Client disabled', 'تم تعطيل العميل', 403),
+    };
+  }
+  // توكن صدر قبل آخر تدوير للسر أو المفتاح يُرفض فورًا ولا ينتظر انتهاء صلاحيته.
+  const rotatedAt = consumer.last_rotated_at ? Math.floor(Date.parse(consumer.last_rotated_at) / 1000) : 0;
+  if (rotatedAt && (typeof payload.iat !== 'number' || payload.iat < rotatedAt - 5)) {
+    return {
+      consumer: null,
+      payload: null,
+      error: errorResponse(
+        'Token was issued before the last credential rotation',
+        'صدر هذا التوكن قبل آخر تدوير لبيانات الدخول؛ اطلب توكنًا جديدًا',
+        401,
+      ),
     };
   }
   return { consumer: consumer as ApiConsumer, payload, error: null };

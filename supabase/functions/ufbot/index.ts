@@ -1,3 +1,4 @@
+import { toServerRoleMessages } from '../_shared/core/ai/untrusted-history.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { foundryConfigured, streamFoundryAgent } from "./foundry.ts";
@@ -105,13 +106,15 @@ serve(async (req) => {
     }
 
     const { messages: rawMessages, session_id } = await req.json();
-    const chatMessages = Array.isArray(rawMessages)
+    const clientTurns: Array<{ role: string; content: string }> = Array.isArray(rawMessages)
       ? rawMessages
           .filter((m: any) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string')
           .slice(-15)
           .map((m: any) => ({ role: m.role, content: m.content.slice(0, 3000) }))
       : [];
-    const lastMessage = chatMessages.at(-1)?.content;
+    // أدوار الرسائل يحددها الخادم: سجل المتصل يصل للنموذج كسياق مقتبس داخل رسالة مستخدم واحدة.
+    const chatMessages = toServerRoleMessages(clientTurns);
+    const lastMessage = [...clientTurns].reverse().find((m) => m.role === 'user')?.content;
 
     if (!lastMessage || typeof lastMessage !== 'string' || lastMessage.length > 3000) {
       return new Response(
@@ -162,15 +165,20 @@ serve(async (req) => {
       }
     }
 
+    // قاعدة المعرفة تُقرأ بصلاحيات المتصل نفسه: سياسات قاعدة البيانات تحدد ما يصل إليه.
+    const knowledgeDb = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY') || '', {
+      global: { headers: { Authorization: `Bearer ${callerToken}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     // Fetch knowledge context
-    const { data: knowledgeFiles } = await supabase
+    const { data: knowledgeFiles } = await knowledgeDb
       .from('ufbot_knowledge_files')
       .select('title, text_content')
       .eq('is_active', true)
       .not('text_content', 'is', null)
       .limit(20);
 
-    const { data: knowledgeEntries } = await supabase
+    const { data: knowledgeEntries } = await knowledgeDb
       .from('ufbot_knowledge_entries')
       .select('category, question, answer')
       .eq('is_active', true)

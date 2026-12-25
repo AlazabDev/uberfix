@@ -142,6 +142,15 @@ Deno.serve(async (req) => {
     if (action === "status") {
       const uuid = String(payload.document_uuid || "");
       if (!uuid) return json({ error: "document_uuid is required" }, 400);
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(uuid)) return json({ error: "document_uuid is invalid" }, 400);
+      // الاستعلام مسموح فقط عن مستندات أرسلها هذا التطبيق.
+      const { data: knownDocument } = await admin
+        .from("eta_submissions")
+        .select("id")
+        .eq("document_uuid", uuid)
+        .limit(1)
+        .maybeSingle();
+      if (!knownDocument) return json({ error: "Document not found in this system" }, 404);
       const token = await getToken(environment);
       const base = ENDPOINTS[environment === "production" ? "production" : "preprod"].api;
       const res = await fetch(`${base}/documents/${uuid}/details`, {

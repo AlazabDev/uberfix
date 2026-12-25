@@ -62,11 +62,50 @@ export const APP_TOOLS = [
     parameters: { type: 'object', additionalProperties: false, required: ['path'], properties: { path: str('مسار يبدأ بـ /'), reason: str() } } },
 ];
 
-/** أدوار تشغيلية: تُترك حقول الإدراج لسياسات قاعدة البيانات. */
+/** أدوار تشغيلية: تُطبَّق عليها قواعد الكتابة الثابتة ثم سياسات قاعدة البيانات. */
 const OPERATIONAL_ROLES = new Set([
   'owner', 'admin', 'manager', 'staff', 'dispatcher', 'finance', 'accounting',
   'engineering', 'warehouse', 'technician', 'vendor',
 ]);
+
+/** جداول لا يكتب فيها المساعد أبدًا مهما كان دور المستخدم: صلاحيات، مفاتيح، إعدادات، مدفوعات وسجلات تدقيق. */
+const WRITE_BLOCKED_TABLES = new Set([
+  'user_roles', 'role_permissions', 'module_permissions', 'authorized_owners', 'user_emails',
+  'api_consumers', 'api_webhook_subscriptions', 'api_webhook_deliveries', 'api_idempotency_keys', 'api_gateway_logs',
+  'app_secrets', 'app_settings', 'app_control', 'agent_runtime_config', 'agent_escalation_contacts',
+  'eta_settings', 'eta_submissions',
+  'payment_intents', 'payment_transactions', 'payment_events', 'payment_audit_log',
+  'provider_wallet', 'provider_transactions',
+  'audit_logs', 'document_audit_logs',
+  'wa_api_keys', 'wa_webhooks', 'whatsapp_otp',
+  'whatsapp_conversion_config', 'whatsapp_conversion_events', 'whatsapp_conversion_attributions',
+]);
+/** حقول لا يضبطها المساعد: صلاحيات، اعتماد، حالة الدفع، ومرحلة الطلب (لها مسار رسمي). */
+const WRITE_BLOCKED_COLUMNS = new Set([
+  'role', 'roles', 'is_admin', 'is_owner', 'is_staff', 'permissions',
+  'is_verified', 'verified_at', 'approved_at', 'approved_by',
+  'payment_status', 'paid_at', 'paid_amount',
+  'workflow_stage', 'workflow_stage_v2',
+]);
+/** حقول الملكية لا تتغير بالتعديل. */
+const UPDATE_BLOCKED_COLUMNS = new Set(['id', 'company_id', 'created_by', 'user_id', 'auth_user_id', 'created_at']);
+const SECRET_COLUMN_RE = /(secret|password|token|api_key|_hash)$/i;
+const WRITE_BLOCKED_TABLE_ERROR = 'الكتابة في هذا النوع من السجلات غير متاحة عبر المساعد.';
+
+/** قواعد ثابتة تُطبَّق على كل كتابة قبل وصولها لقاعدة البيانات، ثم تحكم سياسات قاعدة البيانات الباقي. */
+export function sanitizeWriteValues(
+  tableName: string, values: unknown, mode: 'create' | 'update',
+): { ok: true; values: Record<string, unknown> } | { ok: false; error: string } {
+  if (WRITE_BLOCKED_TABLES.has(tableName)) return { ok: false, error: WRITE_BLOCKED_TABLE_ERROR };
+  const input = values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, unknown> : {};
+  const keys = Object.keys(input);
+  if (!keys.length) return { ok: false, error: 'لا توجد قيم للحفظ.' };
+  const rejected = keys.filter((k) =>
+    !IDENT.test(k) || WRITE_BLOCKED_COLUMNS.has(k) || SECRET_COLUMN_RE.test(k) ||
+    (mode === 'update' && UPDATE_BLOCKED_COLUMNS.has(k)));
+  if (rejected.length) return { ok: false, error: `حقول غير مسموح بها: ${rejected.join(', ')}` };
+  return { ok: true, values: input };
+}
 
 /** الجداول والحقول التي يجوز للعميل العادي إنشاء سجل فيها عبر المساعد. */
 const CUSTOMER_CREATE_FIELDS: Record<string, readonly string[]> = {
@@ -81,7 +120,7 @@ export function sanitizeCreateValues(
   tableName: string, values: unknown, roles: string[],
 ): { ok: true; values: Record<string, unknown> } | { ok: false; error: string } {
   const input = values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, unknown> : {};
-  if (roles.some((r) => OPERATIONAL_ROLES.has(r))) return { ok: true, values: input };
+  if (roles.some((r) => OPERATIONAL_ROLES.has(r))) return sanitizeWriteValues(tableName, input, 'create');
   const allowed = CUSTOMER_CREATE_FIELDS[tableName];
   if (!allowed) return { ok: false, error: 'إنشاء هذا النوع من السجلات غير متاح لحسابك.' };
   const rejected = Object.keys(input).filter((k) => !allowed.includes(k));
@@ -161,13 +200,18 @@ export async function runAppTool(name: string, args: Record<string, any>, ctx: T
     }
     case 'update_records': {
       if (!Array.isArray(args.filters) || !args.filters.length) return fail({ message: 'الشروط إلزامية للتعديل' });
-      const q = applyFilters(ctx.db.from(table(args.table)).update(args.values ?? {}), args.filters);
+      const tableName = table(args.table);
+      const safe = sanitizeWriteValues(tableName, args.values, 'update');
+      if (!safe.ok) return fail({ message: safe.error });
+      const q = applyFilters(ctx.db.from(tableName).update(safe.values), args.filters);
       const { data, error } = await q.select().limit(50);
       return error ? fail(error) : ok({ updated: data?.length ?? 0, rows: data });
     }
     case 'delete_records': {
       if (!Array.isArray(args.filters) || !args.filters.length) return fail({ message: 'الشروط إلزامية للحذف' });
-      const q = applyFilters(ctx.db.from(table(args.table)).delete(), args.filters);
+      const tableName = table(args.table);
+      if (WRITE_BLOCKED_TABLES.has(tableName)) return fail({ message: WRITE_BLOCKED_TABLE_ERROR });
+      const q = applyFilters(ctx.db.from(tableName).delete(), args.filters);
       const { data, error } = await q.select('id');
       return error ? fail(error) : ok({ deleted: data?.length ?? 0 });
     }

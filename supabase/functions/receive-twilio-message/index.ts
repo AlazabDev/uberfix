@@ -83,8 +83,6 @@ Deno.serve(async (req) => {
 
     console.log('📥 Incoming message received:', {
       sid: data.MessageSid,
-      from: data.From,
-      to: data.To,
       hasMedia: data.NumMedia && parseInt(data.NumMedia) > 0,
     });
 

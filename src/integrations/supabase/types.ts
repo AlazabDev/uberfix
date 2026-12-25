@@ -371,6 +371,7 @@ export type Database = {
           company_id: string | null
           created_at: string
           created_by: string | null
+          has_client_secret: boolean | null
           id: string
           is_active: boolean
           last_rotated_at: string | null
@@ -397,6 +398,7 @@ export type Database = {
           company_id?: string | null
           created_at?: string
           created_by?: string | null
+          has_client_secret?: never
           id?: string
           is_active?: boolean
           last_rotated_at?: string | null
@@ -422,6 +424,7 @@ export type Database = {
           company_id?: string | null
           created_at?: string
           created_by?: string | null
+          has_client_secret?: never
           id?: string
           is_active?: boolean
           last_rotated_at?: string | null
@@ -5414,6 +5417,7 @@ export type Database = {
           parking_spaces: number | null
           qr_code_data: string | null
           qr_code_generated_at: string | null
+          qr_token_version: number
           region_id: string | null
           rooms: number | null
           status: string
@@ -5451,6 +5455,7 @@ export type Database = {
           parking_spaces?: number | null
           qr_code_data?: string | null
           qr_code_generated_at?: string | null
+          qr_token_version?: number
           region_id?: string | null
           rooms?: number | null
           status?: string
@@ -5487,6 +5492,7 @@ export type Database = {
           parking_spaces?: number | null
           qr_code_data?: string | null
           qr_code_generated_at?: string | null
+          qr_token_version?: number
           region_id?: string | null
           rooms?: number | null
           status?: string

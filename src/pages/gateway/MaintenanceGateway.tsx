@@ -63,7 +63,7 @@ const MaintenanceGateway = () => {
       // Fetch gateway logs
       const { data: logData } = await supabase
         .from('api_gateway_logs')
-        .select('*')
+        .select('id,request_id,consumer_id,consumer_type,route,method,status_code,client_ip,user_agent,response_size,duration_ms,created_at')
         .like('route', '%gateway%')
         .order('created_at', { ascending: false })
         .limit(100);

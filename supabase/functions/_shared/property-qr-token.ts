@@ -16,7 +16,9 @@ function fromBase64Url(value: string): Uint8Array | null {
   }
 }
 
-async function signature(propertyId: string, secret: string): Promise<Uint8Array> {
+/** الإصدار 1 يطابق الرموز المطبوعة سابقًا؛ رفع إصدار العقار يُبطل كل ما صدر قبله. */
+async function signature(propertyId: string, secret: string, version = 1): Promise<Uint8Array> {
+  const tokenVersion = Number.isInteger(version) && version > 1 ? version : 1;
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
@@ -27,23 +29,24 @@ async function signature(propertyId: string, secret: string): Promise<Uint8Array
   const signed = await crypto.subtle.sign(
     "HMAC",
     key,
-    new TextEncoder().encode(`${TOKEN_PREFIX}${propertyId}`),
+    new TextEncoder().encode(tokenVersion > 1 ? `${TOKEN_PREFIX}${propertyId}:v${tokenVersion}` : `${TOKEN_PREFIX}${propertyId}`),
   );
   return new Uint8Array(signed);
 }
 
-export async function createPropertyQrToken(propertyId: string, secret: string): Promise<string> {
-  return toBase64Url(await signature(propertyId, secret));
+export async function createPropertyQrToken(propertyId: string, secret: string, version = 1): Promise<string> {
+  return toBase64Url(await signature(propertyId, secret, version));
 }
 
 export async function verifyPropertyQrToken(
   propertyId: string,
   token: string,
   secret: string,
+  version = 1,
 ): Promise<boolean> {
   const provided = fromBase64Url(token);
   if (!provided) return false;
-  const expected = await signature(propertyId, secret);
+  const expected = await signature(propertyId, secret, version);
   if (provided.length !== expected.length) return false;
   let mismatch = 0;
   for (let index = 0; index < expected.length; index += 1) {

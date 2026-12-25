@@ -270,6 +270,16 @@ Deno.serve(async (req) => {
         return json({ error: "Consent, account match, or attribution window check failed." }, 409);
       }
 
+      // الوجهة المعتمدة تُحدَّد في إعدادات الخادم السرية، لا بمعرّف يحفظه مسؤول من داخل التطبيق.
+
+      const approvedDatasetId = (Deno.env.get("WHATSAPP_CONVERSIONS_DATASET_ID") ?? "").trim();
+
+      if (!approvedDatasetId || approvedDatasetId !== String(config.dataset_id)) {
+
+        return json({ error: "The saved dataset is not the approved destination for conversion events." }, 409);
+
+      }
+
       const payloadEvent: Record<string, unknown> = {
         event_name: event.event_name,
         event_time: Math.floor(Date.parse(event.event_time) / 1000),
