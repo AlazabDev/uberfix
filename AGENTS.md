@@ -16,3 +16,5 @@
 - Credential and raw-payload columns (API keys, secrets, gateway request bodies) are not selectable by signed-in roles; admin screens select explicit columns — `select('*')` on those tables fails by design.
 - Caller-supplied values in customer-facing template messages pass format validators, and recipients and request links are bound to saved contacts — so staff tools cannot repurpose company templates.
 - Property QR tokens are signed with the property's `qr_token_version`; raising it revokes earlier codes, while version 1 stays compatible with codes already printed.
+
+- Preproduction changes without database/deployment permission stay in a tested, unapplied patch under docs/preproduction; do not edit active Edge Function inputs because platform deployment can affect the published app.
