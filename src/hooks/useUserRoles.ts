@@ -84,7 +84,7 @@ export const useUserRoles = (): UserRoles => {
 
     // الاستماع لتغييرات جدول user_roles
     const channel = supabase
-      .channel('user-roles-changes')
+      .channel(`user-roles-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', 
         { 
           event: '*', 

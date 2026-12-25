@@ -71,7 +71,7 @@ export const useNotifications = () => {
 
     // Subscribe to real-time notifications
     const channel = supabase
-      .channel('notifications-changes')
+      .channel(`notifications-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', 
         { event: '*', schema: 'public', table: 'notifications' },
         () => {

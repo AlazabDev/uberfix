@@ -51,7 +51,7 @@ export const VendorLocationTracker = ({
 
     // الاشتراك في التحديثات الفورية
     const channel = supabase
-      .channel(`vendor-location-${vendorId}`)
+      .channel(`vendor-location-${vendorId}-${Math.random().toString(36).slice(2)}`)
       .on(
         "postgres_changes",
         {

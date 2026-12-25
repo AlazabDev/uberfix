@@ -111,7 +111,7 @@ export function useDashboardStats() {
 
 
     const channel = supabase
-      .channel('dashboard-stats-updates')
+      .channel(`dashboard-stats-updates-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'maintenance_requests' },
         () => {

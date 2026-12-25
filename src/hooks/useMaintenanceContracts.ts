@@ -112,7 +112,7 @@ export function useMaintenanceContracts() {
     fetchContracts();
 
     const channel = supabase
-      .channel("contracts-changes")
+      .channel(`contracts-changes-${Math.random().toString(36).slice(2)}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_contracts" }, () => {
         fetchContracts();
       })

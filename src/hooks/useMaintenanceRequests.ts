@@ -98,7 +98,7 @@ export function useMaintenanceRequests(options: { maxRows?: number } = {}) {
     fetchRequests();
 
     const channel = supabase
-      .channel('maintenance-requests-changes')
+      .channel(`maintenance-requests-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'maintenance_requests' },
         () => { fetchRequests(); }

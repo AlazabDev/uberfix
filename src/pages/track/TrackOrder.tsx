@@ -153,7 +153,7 @@ export default function TrackOrder() {
     if (orderId) {
       loadRequest(orderId);
       const channel = supabase
-        .channel(`track-${orderId}`)
+        .channel(`track-${orderId}-${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'maintenance_requests', filter: `id=eq.${orderId}` },
           (payload) => setRequest(payload.new as RequestData)

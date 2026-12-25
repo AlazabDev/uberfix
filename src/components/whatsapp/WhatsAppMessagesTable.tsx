@@ -34,7 +34,7 @@ export function WhatsAppMessagesTable() {
 
     // Subscribe to real-time updates
     const channel = supabase
-      .channel('message-logs-whatsapp-changes')
+      .channel(`message-logs-whatsapp-changes-${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
         {

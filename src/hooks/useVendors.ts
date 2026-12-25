@@ -72,7 +72,7 @@ export const useVendors = () => {
 
   useEffect(() => {
     void fetchVendors();
-    const channel = supabase.channel("vendors-changes")
+    const channel = supabase.channel(`vendors-changes-${Math.random().toString(36).slice(2)}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "service_providers" }, () => void fetchVendors())
       .subscribe();
     return () => { void supabase.removeChannel(channel); };

@@ -137,7 +137,7 @@ export function usePaginatedRequests(options: UsePaginatedRequestsOptions = {}) 
     fetchRequests(initialPage);
 
     const channel = supabase
-      .channel('maintenance-requests-paginated')
+      .channel(`maintenance-requests-paginated-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', 
         { event: '*', schema: 'public', table: 'maintenance_requests' },
         () => {

@@ -100,7 +100,7 @@ export function useServiceMapData() {
       realtimeRefreshRef.current = setTimeout(fetchAll, 1200);
     };
     const ch = supabase
-      .channel('service-map-realtime')
+      .channel(`service-map-realtime-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'technicians' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_requests' }, scheduleRefresh)
       .subscribe((status) => {

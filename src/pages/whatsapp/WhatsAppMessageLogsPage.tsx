@@ -129,7 +129,7 @@ export default function WhatsAppMessageLogsPage() {
   // Realtime subscription
   useEffect(() => {
     const channel = supabase
-      .channel('message-logs-realtime')
+      .channel(`message-logs-realtime-${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'message_logs' },

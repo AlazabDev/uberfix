@@ -222,7 +222,7 @@ export const useChat = (conversationId?: string) => {
     fetchConversations();
 
     const channel = supabase
-      .channel('chat-conversations-changes')
+      .channel(`chat-conversations-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_conversations' }, () => {
         fetchConversations();
       })
@@ -237,7 +237,7 @@ export const useChat = (conversationId?: string) => {
     markAsRead();
 
     const channel = supabase
-      .channel(`chat-messages-${conversationId}`)
+      .channel(`chat-messages-${conversationId}-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',

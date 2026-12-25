@@ -62,7 +62,7 @@ export function useProperties() {
     fetchProperties();
 
     const subscription = supabase
-      .channel("properties_changes")
+      .channel(`properties_changes-${Math.random().toString(36).slice(2)}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "properties" },

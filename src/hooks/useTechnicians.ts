@@ -107,7 +107,7 @@ export const useTechnicians = (filter?: { status?: string; specialization?: stri
 
     // إضافة realtime subscription
     const channel = supabase
-      .channel('technicians-changes')
+      .channel(`technicians-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'technicians' },
         () => {

@@ -204,7 +204,7 @@ export default function NotificationCenterPage() {
   // Realtime
   useEffect(() => {
     const channel = supabase
-      .channel('notification-center-realtime')
+      .channel(`notification-center-realtime-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_logs' }, () => {
         fetchLogs();
         fetchKPIs();

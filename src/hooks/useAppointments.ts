@@ -37,7 +37,7 @@ export const useAppointments = () => {
 
     // Subscribe to real-time updates
     const channel = supabase
-      .channel('appointments-changes')
+      .channel(`appointments-changes-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', 
         { event: '*', schema: 'public', table: 'appointments' },
         () => {
