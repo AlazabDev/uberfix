@@ -594,7 +594,7 @@ const Testing = () => {
     
     try {
       const channel = supabase
-        .channel('test-channel')
+        .channel(`test-channel-${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes', 
           { event: '*', schema: 'public', table: 'profiles' },
           () => {
