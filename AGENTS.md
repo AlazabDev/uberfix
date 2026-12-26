@@ -17,4 +17,5 @@
 - Caller-supplied values in customer-facing template messages pass format validators, and recipients and request links are bound to saved contacts — so staff tools cannot repurpose company templates.
 - Property QR tokens are signed with the property's `qr_token_version`; raising it revokes earlier codes, while version 1 stays compatible with codes already printed.
 
+- Tax-authority filing and status checks resolve the invoice's company from its maintenance request and compare it with the caller's saved profile company (`eta-invoice/access.ts`); only platform-wide finance roles skip that check — a filing cannot be undone.
 - Preproduction changes without database/deployment permission stay in a tested, unapplied patch under docs/preproduction; do not edit active Edge Function inputs because platform deployment can affect the published app.

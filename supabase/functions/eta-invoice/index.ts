@@ -3,6 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { buildInvoiceDocument, EtaSettings } from "./document.ts";
 import { serializeDocument } from "./serialize.ts";
+import { canActOnInvoice, type EtaCaller, hasEtaRole } from "./access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -114,9 +115,33 @@ Deno.serve(async (req) => {
       .from("user_roles")
       .select("role")
       .eq("user_id", user.id);
-    const allowed = new Set(["admin", "owner", "manager", "finance", "accounting"]);
-    const isAllowed = (roles || []).some((r: { role: string }) => allowed.has(r.role));
-    if (!isAllowed) return json({ error: "Forbidden: staff role required" }, 403);
+    const roleNames = (roles || []).map((r: { role: string }) => r.role);
+    if (!hasEtaRole(roleNames)) return json({ error: "Forbidden: staff role required" }, 403);
+
+    const { data: callerProfile } = await admin
+      .from("profiles")
+      .select("company_id")
+      .eq("id", user.id)
+      .maybeSingle();
+    const caller: EtaCaller = {
+      userId: user.id,
+      roles: roleNames,
+      companyId: (callerProfile?.company_id as string | null) ?? null,
+    };
+
+    // الفاتورة تتبع شركة طلب الصيانة المرتبط بها؛ المدير لا يتجاوز شركته.
+    const invoiceInScope = async (invoice: { created_by: string | null; request_id: string | null }) => {
+      let companyId: string | null = null;
+      if (invoice.request_id) {
+        const { data: request } = await admin
+          .from("maintenance_requests")
+          .select("company_id")
+          .eq("id", invoice.request_id)
+          .maybeSingle();
+        companyId = (request?.company_id as string | null) ?? null;
+      }
+      return canActOnInvoice(caller, { createdBy: invoice.created_by, companyId });
+    };
 
     const payload = await req.json().catch(() => ({}));
     const action = String(payload.action || "submit");
@@ -146,11 +171,19 @@ Deno.serve(async (req) => {
       // الاستعلام مسموح فقط عن مستندات أرسلها هذا التطبيق.
       const { data: knownDocument } = await admin
         .from("eta_submissions")
-        .select("id")
+        .select("id, invoice_id")
         .eq("document_uuid", uuid)
         .limit(1)
         .maybeSingle();
       if (!knownDocument) return json({ error: "Document not found in this system" }, 404);
+      const { data: statusInvoice } = await admin
+        .from("invoices")
+        .select("created_by, request_id")
+        .eq("id", knownDocument.invoice_id)
+        .maybeSingle();
+      if (!statusInvoice || !(await invoiceInScope(statusInvoice))) {
+        return json({ error: "Document not found in this system" }, 404);
+      }
       const token = await getToken(environment);
       const base = ENDPOINTS[environment === "production" ? "production" : "preprod"].api;
       const res = await fetch(`${base}/documents/${uuid}/details`, {
@@ -173,6 +206,9 @@ Deno.serve(async (req) => {
 
     const invoiceId = String(payload.invoice_id || "");
     if (!invoiceId) return json({ error: "invoice_id is required" }, 400);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invoiceId)) {
+      return json({ error: "invoice_id is invalid" }, 400);
+    }
 
     const { data: invoice, error: invErr } = await admin
       .from("invoices")
@@ -180,6 +216,8 @@ Deno.serve(async (req) => {
       .eq("id", invoiceId)
       .maybeSingle();
     if (invErr || !invoice) return json({ error: "Invoice not found" }, 404);
+    // خارج نطاق المتصل: نفس رد «غير موجودة» حتى لا يُستدل على وجود الفاتورة.
+    if (!(await invoiceInScope(invoice))) return json({ error: "Invoice not found" }, 404);
     if (invoice.eta_uuid) {
       return json({ error: "Invoice already submitted to ETA", eta_uuid: invoice.eta_uuid }, 409);
     }
