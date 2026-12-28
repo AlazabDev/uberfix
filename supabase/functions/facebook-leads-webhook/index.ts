@@ -204,7 +204,6 @@ serve(async (req) => {
       const payload = await req.text();
       
       console.log("Received webhook event");
-      console.log("Payload preview:", payload.substring(0, 500));
 
       // Verify signature
       const appSecret = Deno.env.get("FACEBOOK_APP_SECRET");

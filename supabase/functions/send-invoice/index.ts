@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { inInvoiceScope, isFinanceWide } from "../_shared/invoice-scope.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
 
@@ -96,6 +97,27 @@ const handler = async (req: Request): Promise<Response> => {
         JSON.stringify({ error: "Invoice not found" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    // غير الأدوار المالية العامة: فواتير شركته أو التي أنشأها فقط؛ غيرها يُعامل كغير موجود.
+    const roleNames = (roles || []).map((r: { role: string }) => r.role);
+    if (!isFinanceWide(roleNames)) {
+      const [{ data: profile }, { data: scopeRow }] = await Promise.all([
+        supabase.from('profiles').select('company_id').eq('id', userData.user.id).maybeSingle(),
+        invoice.request_id
+          ? supabase.from('maintenance_requests').select('company_id').eq('id', invoice.request_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+      const allowedInvoice = inInvoiceScope(
+        { userId: userData.user.id, companyId: profile?.company_id ?? null },
+        { createdBy: invoice.created_by ?? null, companyId: (scopeRow as { company_id?: string | null } | null)?.company_id ?? null },
+      );
+      if (!allowedInvoice) {
+        return new Response(
+          JSON.stringify({ error: "Invoice not found" }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     const verifiedInvoiceEmail = typeof invoice.customer_email === 'string' ? invoice.customer_email.trim().toLowerCase() : '';

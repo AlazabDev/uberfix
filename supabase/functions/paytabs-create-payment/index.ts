@@ -1,6 +1,7 @@
 // PayTabs Egypt - Create Payment Session (Hosted Page)
 // Public endpoint called from /track/{request_id}/invoice
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { inInvoiceScope, isFinanceWide } from '../_shared/invoice-scope.ts';
 import { phonesMatch } from '../_shared/phone.ts';
 
 const corsHeaders = {
@@ -48,6 +49,8 @@ Deno.serve(async (req) => {
     const isServiceRole = !!serviceKey && bearer === serviceKey;
     let callerPhone: string | null = null;
     let callerIsFinanceStaff = false;
+    // المدير محصور في فواتير شركته أو التي أنشأها.
+    let managerScope: { userId: string; companyId: string | null } | null = null;
     if (!isServiceRole) {
       const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
       const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
@@ -65,15 +68,18 @@ Deno.serve(async (req) => {
         .from('user_roles')
         .select('role')
         .eq('user_id', caller.id);
-      callerIsFinanceStaff = !!roleRows?.some((row: { role: string }) =>
-        ['admin', 'owner', 'finance', 'accounting', 'manager'].includes(row.role)
-      );
+      const roleNames = (roleRows ?? []).map((row: { role: string }) => row.role);
+      callerIsFinanceStaff = isFinanceWide(roleNames);
+      if (!callerIsFinanceStaff && roleNames.includes('manager')) {
+        const { data: profile } = await supabase.from('profiles').select('company_id').eq('id', caller.id).maybeSingle();
+        managerScope = { userId: caller.id, companyId: profile?.company_id ?? null };
+      }
     }
 
     // Fetch the invoice row directly (service role) — the public RPC returns a nested shape
     const { data: invoice, error: invErr } = await supabase
       .from('invoices')
-      .select('id, invoice_number, status, amount, subtotal, total_amount, customer_name, customer_email, customer_phone')
+      .select('id, invoice_number, status, amount, subtotal, total_amount, customer_name, customer_email, customer_phone, created_by')
       .eq('request_id', request_id)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -86,7 +92,13 @@ Deno.serve(async (req) => {
     if (!invoice) {
       return json({ error: 'لا توجد فاتورة مرتبطة بهذا الطلب' }, 404);
     }
-    if (!isServiceRole && !callerIsFinanceStaff) {
+    let managerAllowed = false;
+    if (managerScope) {
+      const { data: scopeRow } = await supabase
+        .from('maintenance_requests').select('company_id').eq('id', request_id).maybeSingle();
+      managerAllowed = inInvoiceScope(managerScope, { createdBy: invoice.created_by ?? null, companyId: scopeRow?.company_id ?? null });
+    }
+    if (!isServiceRole && !callerIsFinanceStaff && !managerAllowed) {
       const { data: request } = await supabase
         .from('maintenance_requests')
         .select('client_phone')

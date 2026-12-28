@@ -26,3 +26,14 @@ Deno.test("technician name is a short name without links or phone numbers", () =
   assertEquals(cleanTechnicianName("أحمد http://evil.example"), undefined);
   assertEquals(cleanTechnicianName("اتصل 01000000000"), undefined);
 });
+
+import { pickStoredSchedule } from './appointment-fields.ts';
+import { assertEquals as assertStored } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+
+Deno.test('الموعد المرسل للعميل يؤخذ من الموعد المحفوظ ثم من الموعد المفضل على الطلب', () => {
+  assertStored(pickStoredSchedule({ appointment_date: '2027-01-05', appointment_time: '14:30:00' }, { preferred_date: '2027-02-01' }),
+    { scheduled_date: '2027-01-05', scheduled_time: '14:30' });
+  assertStored(pickStoredSchedule(null, { preferred_date: '2027-02-01', preferred_time: '10:00' }),
+    { scheduled_date: '2027-02-01', scheduled_time: '10:00' });
+  assertStored(pickStoredSchedule(null, null), { scheduled_date: undefined, scheduled_time: undefined });
+});

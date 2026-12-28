@@ -232,9 +232,10 @@ app.post('/tools/create_payment_link', async (c) => {
   }
   const { data: staffRoles, error: roleError } = await supabaseAdmin
     .from('user_roles').select('role').eq('user_id', session.user.id)
-    .in('role', ['admin', 'manager', 'owner', 'staff', 'engineering']);
+    // إنشاء رابط دفع: للأدوار المالية والمدير فقط، سواء أُرسل مفتاح API مع الجلسة أم لا.
+    .in('role', ['admin', 'owner', 'finance', 'accounting', 'manager']);
   if (roleError || !staffRoles?.length) {
-    return c.json({ success: false, error: 'Staff authorization required' }, 403, corsHeaders);
+    return c.json({ success: false, error: 'Finance authorization required' }, 403, corsHeaders);
   }
 
   const { apiKey, authHeader } = ctx();

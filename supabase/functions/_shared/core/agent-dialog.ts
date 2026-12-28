@@ -400,13 +400,18 @@ export async function applyCustomerDecision(
     .maybeSingle();
   if (!appt) return { ok: false, message: 'لم نعد نجد هذا الموعد. برجاء التواصل مع الدعم.' };
 
-  await admin.from('appointments').update({
+  // أول رد يُعتمد: تكرار الضغط على الأزرار لا يغيّر القرار ولا يعيد تنبيه المسؤول.
+  // إرسال تأكيد جديد من الفريق يفتح الرد من جديد.
+  const { data: recorded } = await admin.from('appointments').update({
     customer_decision: decision,
     customer_decision_at: new Date().toISOString(),
     customer_requested_date: opts.requestedDate ?? null,
     customer_note: opts.note ?? null,
     status: decision === 'approved' ? 'confirmed' : decision === 'rejected' ? 'cancelled' : 'scheduled',
-  }).eq('id', appointmentId);
+  }).eq('id', appointmentId).is('customer_decision', null).select('id');
+  if (!recorded?.length) {
+    return { ok: true, message: 'سجّلنا ردك على هذا الموعد من قبل. لتغييره برجاء التواصل مع فريق الصيانة.' };
+  }
 
   const requestId = appt.request_id as string;
   await logEvent('customer_appointment_decision', requestId,

@@ -48,3 +48,29 @@ export function cleanAppointmentFields(body: { scheduled_date?: unknown; schedul
     technician_name: cleanTechnicianName(body.technician_name),
   };
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** يختار الموعد المحفوظ: أحدث موعد غير ملغى للطلب، ثم الموعد المفضل المسجل على الطلب. */
+export function pickStoredSchedule(
+  appointment: { appointment_date?: unknown; appointment_time?: unknown } | null | undefined,
+  request: { preferred_date?: unknown; preferred_time?: unknown } | null | undefined,
+) {
+  const time = (value: unknown) => typeof value === 'string' ? value.replace(/^(\d{1,2}:\d{2}):\d{2}$/, '$1') : value;
+  return {
+    scheduled_date: cleanScheduledDate(appointment?.appointment_date) ?? cleanScheduledDate(request?.preferred_date),
+    scheduled_time: cleanScheduledTime(time(appointment?.appointment_time)) ?? cleanScheduledTime(time(request?.preferred_time)),
+  };
+}
+
+/** موعد الزيارة كما هو محفوظ للطلب؛ يُستخدم بدل ما يرسله المستخدم عند إرسال الرسالة للعميل. */
+export async function storedAppointmentFields(db: any, requestId: unknown) {
+  if (typeof requestId !== 'string' || !UUID_RE.test(requestId)) return pickStoredSchedule(null, null);
+  const [appointment, request] = await Promise.all([
+    db.from('appointments').select('appointment_date, appointment_time')
+      .or(`request_id.eq.${requestId},maintenance_request_id.eq.${requestId}`)
+      .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    db.from('maintenance_requests').select('*').eq('id', requestId).maybeSingle(),
+  ]);
+  return pickStoredSchedule(appointment.data, request.data);
+}

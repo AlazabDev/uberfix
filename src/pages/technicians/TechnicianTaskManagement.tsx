@@ -116,16 +116,29 @@ export default function TechnicianTaskManagement() {
       const checkOutTime = new Date();
       const duration = Math.round((checkOutTime.getTime() - checkInTime.getTime()) / 60000);
 
-      const { error } = await supabaseLegacy.from("technician_tasks")
+      // المهمة المنتهية لا يُعاد كتابة تقريرها: التحديث يطال المهمة غير المكتملة فقط.
+      const { data: updated, error } = await supabaseLegacy.from("technician_tasks")
         .update({
           status: "completed",
           check_out_at: checkOutTime.toISOString(),
           work_report: workReport,
           actual_duration: duration,
         })
-        .eq("id", task.id);
+        .eq("id", task.id)
+        .neq("status", "completed")
+        .select("id");
 
       if (error) throw error;
+      if (!updated?.length) {
+        toast({
+          title: "المهمة منتهية بالفعل",
+          description: "تم إنهاء هذه المهمة من قبل، ولم يتغير تقريرها.",
+          variant: "destructive",
+        });
+        fetchTasks();
+        setShowCheckOut(false);
+        return;
+      }
 
       toast({
         title: "تم إنهاء المهمة",

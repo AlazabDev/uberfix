@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
 import { contactFieldsMatch, isRecipientLinkedToRequest, getKnownRecipientContacts } from "../_shared/contact-authorization.ts";
+import { trustedNotificationData } from "./trusted-data.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -371,6 +372,15 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     if (!isServiceRole) {
+      // محتوى الرسالة يُبنى من الطلب المحفوظ: ما يكتبه المرسل لا يصل إلى البريد أو الرسائل.
+      const trusted = await trustedNotificationData(supabase, requestData.type, requestData.request_id, requestData.data);
+      if (!trusted.ok) {
+        return new Response(JSON.stringify({ error: trusted.error }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      requestData.data = trusted.data;
       // الإشعار داخل التطبيق من موظف: لحسابه هو أو لطرف مرتبط بالطلب فقط (صاحبه أو الفني المسند).
       if (channels.includes('in_app') && requestData.recipient_id !== callerUserId &&
           !await isRecipientLinkedToRequest(supabase, requestData.recipient_id, requestData.request_id)) {

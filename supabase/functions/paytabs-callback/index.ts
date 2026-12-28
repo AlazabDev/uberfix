@@ -17,7 +17,6 @@ Deno.serve(async (req) => {
 
     let payload: any = {};
     try { payload = JSON.parse(rawBody); } catch { payload = {}; }
-    console.log('[paytabs-callback] payload:', rawBody.slice(0, 500));
 
     // PayTabs HMAC SHA256: sign sorted form-encoded body with server key
     // Per PayTabs docs, callback signature uses HMAC-SHA256 of the raw body using server_key

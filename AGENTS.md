@@ -19,3 +19,6 @@
 
 - Tax-authority filing and status checks resolve the invoice's company from its maintenance request and compare it with the caller's saved profile company (`eta-invoice/access.ts`); only platform-wide finance roles skip that check — a filing cannot be undone.
 - Preproduction changes without database/deployment permission stay in a tested, unapplied patch under docs/preproduction; do not edit active Edge Function inputs because platform deployment can affect the published app.
+- Bot-gateway access to sensitive actions (cancel, assign, branch lookups) is decided in `_shared/core/bot-access.ts` from the saved caller identity and the API key's stored scopes — a phone number or scope sent in the payload is never proof.
+- User-triggered notifications rebuild message content and visit times from stored request data (`send-unified-notification/trusted-data.ts`, `storedAppointmentFields`); only service-role callers pass their own content — so staff tools cannot write company messages.
+- Invoice actions by roles outside the finance-wide set go through `_shared/invoice-scope.ts` (own company or own invoice) — one rule for sending, payment links and tax filing.

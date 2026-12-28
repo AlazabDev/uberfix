@@ -129,3 +129,20 @@ export async function isRecipientLinkedToRequest(db: any, recipientId: unknown, 
     .maybeSingle();
   return !!technician?.user_id && technician.user_id === recipientId;
 }
+
+const TEAM_ROLES = ['owner', 'admin', 'manager', 'staff', 'dispatcher', 'finance', 'accounting', 'engineering'];
+
+/** هل الرقم محفوظ في ملف أحد أعضاء الفريق (حساب له دور تشغيلي)؟ */
+export async function isTeamPhone(db: any, rawPhone: unknown): Promise<boolean> {
+  const variants = phoneSearchVariants(rawPhone);
+  if (!variants.length) return false;
+  const { data: profiles, error } = await db.from('profiles').select('id, phone').in('phone', variants).limit(50);
+  if (error || !profiles?.length) return false;
+  const ids = profiles
+    .filter((profile: { phone?: unknown }) => phonesMatch(profile.phone, rawPhone))
+    .map((profile: { id: string }) => profile.id);
+  if (!ids.length) return false;
+  const { data: roles, error: roleError } = await db
+    .from('user_roles').select('user_id').in('user_id', ids).in('role', TEAM_ROLES).limit(1);
+  return !roleError && !!roles?.length;
+}

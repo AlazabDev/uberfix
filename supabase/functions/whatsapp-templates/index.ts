@@ -3,7 +3,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
+import { hasKnownPhoneContact, isTeamPhone } from "../_shared/contact-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -204,6 +204,13 @@ serve(async (req) => {
   const rolePriority = ["owner", "admin", "manager", "staff", "customer"];
   const userRole =
     rolePriority.find((r) => userRoles.includes(r)) || "customer";
+  // القوالب محتوى إداري: القراءة والتعديل للمالك والإداري والمدير فقط، كما في سياسة قاعدة البيانات.
+  if (!["admin", "manager", "owner"].includes(userRole)) {
+    return new Response(JSON.stringify({ error: "Insufficient permissions" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
   const url = new URL(req.url);
   const action = url.searchParams.get("action");
   const correlationId = crypto.randomUUID();
@@ -956,9 +963,9 @@ serve(async (req) => {
           });
         }
 
-        // رسالة الاختبار تُرسل فقط لرقم محفوظ في النظام (عميل، مزود خدمة أو مستخدم)، لا لأي رقم يكتبه المرسل.
-        if (!await hasKnownPhoneContact(supabase, cleanPhone)) {
-          return new Response(JSON.stringify({ error: "Test messages can only be sent to a phone number saved in UberFix" }), {
+        // رسالة الاختبار تُرسل فقط لرقم محفوظ في ملف أحد أعضاء الفريق، لا لعميل أو مزود خدمة.
+        if (!await isTeamPhone(supabase, cleanPhone)) {
+          return new Response(JSON.stringify({ error: "رسائل الاختبار تُرسل فقط لرقم محفوظ في ملف أحد أعضاء الفريق" }), {
             status: 403,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });

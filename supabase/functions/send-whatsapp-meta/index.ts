@@ -1,7 +1,7 @@
 import { isAllowedMediaType, isSafePublicMediaUrl } from './media-url.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { hasKnownPhoneContact } from "../_shared/contact-authorization.ts";
+import { hasKnownPhoneContact, requestBelongsToPhone } from "../_shared/contact-authorization.ts";
 
 /**
  * WhatsApp Messaging via Meta Graph API
@@ -186,7 +186,12 @@ serve(async (req) => {
       );
     }
 
-    console.log('📤 Sending WhatsApp via Meta:', { type, requestId });
+    // الرسالة تُسجَّل على طلب فقط إذا كان الطلب يخص رقم المستلم؛ غير ذلك تُرسل دون ربط.
+    const linkedRequestId = !requestId
+      ? undefined
+      : (isServiceRole || await requestBelongsToPhone(supabase, requestId, formattedTo)) ? requestId : undefined;
+
+    console.log('📤 Sending WhatsApp via Meta:', { type, requestId: linkedRequestId });
 
     // بناء جسم الطلب حسب نوع الرسالة
     let requestBody: Record<string, unknown>;
@@ -287,7 +292,7 @@ serve(async (req) => {
       
       // حفظ سجل الخطأ
       await supabase.from('message_logs').insert({
-        request_id: requestId,
+        request_id: linkedRequestId,
         recipient: formattedTo,
         message_type: 'whatsapp',
         message_content: message || templateName || '[media]',
@@ -319,7 +324,7 @@ serve(async (req) => {
 
     // حفظ السجل في قاعدة البيانات
     const { error: dbError } = await supabase.from('message_logs').insert({
-      request_id: requestId,
+      request_id: linkedRequestId,
       recipient: formattedTo,
       message_type: 'whatsapp',
       message_content: message || templateName || '[media]',

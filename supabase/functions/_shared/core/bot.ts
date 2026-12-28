@@ -3,6 +3,7 @@ import { corsHeaders } from '../cors.ts';
 import { findApiConsumer, touchApiConsumer } from '../api-consumer.ts';
 import { handleMaintenance } from './maintenance.ts';
 import { normalizePhone, phoneSearchVariants, phonesMatch } from '../phone.ts';
+import { assignDenial, branchScope, cancelDenial } from './bot-access.ts';
 
 
 const SERVICE_TYPE_LABELS: Record<string, string> = {
@@ -36,6 +37,8 @@ interface CallerCtx {
   branchId: string | null;
   /** الفاعل الحقيقي المستخدم في fn_transition_request_stage (مستخدم مفوَّض أو مستخدم مصادق) */
   actorId: string | null;
+  /** صلاحيات مفتاح API المحفوظة له */
+  scopes: string[];
 }
 
 /** يتحقق من ملكية الطلب عبر رقم الهاتف — إلزامي للمتصلين العموميين */
@@ -81,7 +84,7 @@ export async function handleBot(req: Request): Promise<Response> {
     const apiKey = req.headers.get('x-api-key');
     let authenticated = false;
     let consumerId: string | null = null;
-    const caller: CallerCtx = { isStaff: false, isGlobalStaff: false, isApiConsumer: false, userId: null, verifiedPhone: null, companyId: null, branchId: null, actorId: null };
+    const caller: CallerCtx = { isStaff: false, isGlobalStaff: false, isApiConsumer: false, userId: null, verifiedPhone: null, companyId: null, branchId: null, actorId: null, scopes: [] };
 
     if (apiKey) {
       // External API consumer auth (المفاتيح مخزّنة كبصمة SHA-256)
@@ -92,6 +95,7 @@ export async function handleBot(req: Request): Promise<Response> {
         caller.isApiConsumer = true;
         caller.companyId = consumer.company_id;
         caller.branchId = consumer.branch_id;
+        caller.scopes = consumer.scopes ?? [];
         // هوية تشغيلية مفوَّضة للمفتاح (لا نستخدم معرّف المستهلك نفسه كـactor)
         const delegated = (consumer.metadata as Record<string, unknown> | null)?.delegated_actor_id;
         if (typeof delegated === 'string' && UUID_RE.test(delegated)) {
@@ -206,10 +210,10 @@ export async function handleBot(req: Request): Promise<Response> {
         result = handleListServices();
         break;
       case 'get_branches':
-        result = await handleGetBranches(supabase);
+        result = await handleGetBranches(supabase, caller);
         break;
       case 'find_nearest_branch':
-        result = await handleFindNearestBranch(supabase, payload);
+        result = await handleFindNearestBranch(supabase, payload, caller);
         break;
       case 'collect_customer_info':
         result = await handleCollectCustomerInfo(supabase, payload, session_id, caller);
@@ -358,11 +362,17 @@ function handleListServices() {
   };
 }
 
-async function handleGetBranches(supabase: any) {
-  const { data, error } = await supabase
+async function handleGetBranches(supabase: any, caller: CallerCtx) {
+  // الفروع تخص شركات العملاء: تُعرض لمن له شركة فقط، ولفروع شركته.
+  const scope = branchScope(caller);
+  if ('denied' in scope) return { success: false, error: scope.denied };
+  let query = supabase
     .from('branches')
     .select('id, name, address, city, opening_hours')
     .order('name');
+  if (scope.companyId) query = query.eq('company_id', scope.companyId);
+  if (scope.branchId) query = query.eq('id', scope.branchId);
+  const { data, error } = await query;
 
   if (error) return { success: false, error: error.message };
   return { success: true, data: data || [] };
@@ -564,7 +574,7 @@ async function handleUpdateRequest(supabase: any, payload: any, consumerId: stri
 
 /** إلغاء طلب */
 async function handleCancelRequest(supabase: any, payload: any, consumerId: string | null, caller: CallerCtx) {
-  const { request_id, client_phone, reason } = payload;
+  const { request_id, reason } = payload;
   if (!request_id) return { success: false, error: 'request_id مطلوب' };
 
   const { data: current } = await supabase
@@ -576,8 +586,10 @@ async function handleCancelRequest(supabase: any, payload: any, consumerId: stri
   if (!current) return { success: false, error: 'الطلب غير موجود' };
   if (!verifyCompanyScope(caller, current)) return { success: false, error: 'الطلب غير موجود' };
 
-  const own = verifyOwnership(caller, client_phone, current.client_phone);
-  if (!own.ok) return { success: false, error: own.error };
+  // الإلغاء يتطلب هوية مُثبتة: موظف ضمن شركته، مفتاح API يحمل صلاحية الإلغاء ضمن شركته،
+  // أو مستخدم مسجّل أنشأ الطلب أو يملك هاتفًا مؤكدًا يطابقه. رقم هاتف يرسله المتصل لا يكفي.
+  const denied = cancelDenial(caller, current);
+  if (denied) return { success: false, error: denied };
 
   const stage = current.workflow_stage_v2 ?? current.workflow_stage;
 
@@ -589,22 +601,8 @@ async function handleCancelRequest(supabase: any, payload: any, consumerId: stri
     return { success: false, error: `الطلب ${current.request_number} في حالة ${stage} ولا يمكن إلغاؤه` };
   }
 
-  // تحديد الفاعل: المفوَّض للمفتاح، أو المستخدم المصادق، أو صاحب الطلب للمتصل العام
-  let actorId = caller.actorId;
-  if (!actorId && !caller.isStaff && !caller.isApiConsumer) {
-    const candidates = [current.customer_id, current.created_by].filter(
-      (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v),
-    );
-    for (const candidate of candidates) {
-      const { data: roleRow } = await supabase
-        .from('user_roles')
-        .select('user_id')
-        .eq('user_id', candidate)
-        .eq('role', 'customer')
-        .maybeSingle();
-      if (roleRow) { actorId = candidate; break; }
-    }
-  }
+  // الفاعل هو المستخدم المصادق أو المفوَّض للمفتاح؛ لا يُنتحل صاحب الطلب.
+  const actorId = caller.actorId;
 
   // قانونية الانتقال تُحكم بـ fn_transition_request_stage + workflow_transitions + دور الفاعل
   const { data: transition, error } = await supabase.rpc('fn_transition_request_stage', {
@@ -699,12 +697,8 @@ async function handleAssignTechnician(supabase: any, supabaseUrl: string, servic
   if (!request_id) return { success: false, error: 'request_id مطلوب' };
 
   // التعيين عملية تشغيلية: للموظفين ومستهلكي API الموثقين فقط
-  if (!caller.isStaff && !caller.isApiConsumer) {
-    return { success: false, error: 'غير مصرح: تعيين الفنيين يتطلب صلاحية تشغيلية' };
-  }
-  if (caller.isApiConsumer && !caller.companyId) {
-    return { success: false, error: 'مفتاح API غير مرتبط بشركة' };
-  }
+  const denied = assignDenial(caller);
+  if (denied) return { success: false, error: denied };
 
   // تعيين تلقائي ذكي
   if (auto || !technician_id) {
@@ -785,12 +779,18 @@ async function handleListCategories(supabase: any) {
 }
 
 /** أقرب فرع لإحداثيات معينة (لمواقع موسسة العزب) */
-async function handleFindNearestBranch(supabase: any, payload: any) {
+async function handleFindNearestBranch(supabase: any, payload: any, caller: CallerCtx) {
   const { latitude, longitude, city } = payload || {};
 
-  const { data: branches, error } = await supabase
+  // لا بحث في فروع شركات أخرى: النطاق من هوية المتصل المحفوظة، لا من الطلب.
+  const scope = branchScope(caller);
+  if ('denied' in scope) return { success: false, error: scope.denied };
+  let query = supabase
     .from('branches')
-    .select('id, name, address, city, latitude, longitude, phone, opening_hours, company_id');
+    .select('id, name, address, city, latitude, longitude, phone, opening_hours');
+  if (scope.companyId) query = query.eq('company_id', scope.companyId);
+  if (scope.branchId) query = query.eq('id', scope.branchId);
+  const { data: branches, error } = await query;
 
   if (error) return { success: false, error: error.message };
   if (!branches || branches.length === 0) return { success: false, error: 'لا توجد فروع' };
