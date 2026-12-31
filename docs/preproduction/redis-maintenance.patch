@@ -1,0 +1,160 @@
+diff --git a/docs/preproduction/redis-maintenance.md b/docs/preproduction/redis-maintenance.md
+new file mode 100644
+index 0000000..a724b64
+--- /dev/null
++++ b/docs/preproduction/redis-maintenance.md
+@@ -0,0 +1,54 @@
++# UberFix Maintenance / Redis — preproduction (2026-12-31)
++
++Source: AlazabDev/uberfix main ba8c7a2b, generated Supabase types
++(src/integrations/supabase/types.ts:3897,12715), maintenanceCrud.ts and
++supabase/functions/_shared/redis.ts. The existing REDIS_URL serves rate
++limiting, token caching and idempotency; it is not replaced. PostgreSQL remains
++the only authoritative store, including RLS and request numbering.
++
++This patch adds an operator-only, one-way mirror of real maintenance request
++rows for the separate Redis endpoint. No Edge Function, database migration,
++frontend route, deployment or production setting is changed. It reads explicit
++columns, never customer phone/email or auth records. Titles/descriptions may
++contain personal information; keep the index server-side. Never expose Redis
++results directly to callers or bypass PostgreSQL RLS. The existing index
++does not index company_id, workflow_stage_v2 or closed_at; they are stored in
++the hash but unavailable for indexed filters until separately authorized schema
++extension. Existing requests use exact mr_status values, including Open,
++Assigned, InProgress, Waiting, Completed, Rejected, Cancelled, In Progress,
++Closed and On Hold. branch_id maps to store_id; assigned_technician_id maps
++to technician_id; category_id maps to category; actual_cost maps to cost.
++Numeric dates are Unix milliseconds. closed_at is not a completion timestamp;
++completed_at is not generated. PostgreSQL IDs are reused; Redis sequence
++is untouched.
++
++## Run on the confirmed UberFix server
++
++Apply the reviewed patch to a clean staging checkout only. Node 24 and
++Redis CLI with TLS and JSON support are required. Use the verified project URL
++and the existing server-side Supabase service-role key (no VITE variables),
++plus UBERFIX_MAINTENANCE_REDIS_URL separately, with a rediss:// URI for
++cows-gate-cherries-38247.db.redis.io:13318. The tool refuses unexpected
++source and destination hosts, unencrypted Redis, wrong namespace or index.
++TLS availability at the provider must be confirmed; no insecure fallback.
++
++    node --test scripts/sync-maintenance-redis.test.mjs
++    node scripts/sync-maintenance-redis.mjs
++    node scripts/sync-maintenance-redis.mjs --apply
++
++The second command is read-only on both services. Review dry run first.
++Apply requires explicit flag, Lua support and verified index. It reads
++PostgREST by UUID keyset, validates every batch and uses pipelined Lua
++upserts. Each upsert updates known mirror fields atomically, clears only
++nullable mapped fields and skips older versions/timestamps. A partially
++failed batch can have written some rows; rerun after fixing the failure.
++No global deletion, no source writes, no fabricated rows, no changes to
++notification workflows. No automatic periodic job or application read
++migration is enabled. Concurrent source updates may require another scan;
++deleted source rows are not automatically removed from Redis, so this is
++not a complete change-data-capture system. Do not use the mirror as an
++authoritative source or expose it to customer requests.
++
++Local unit tests use synthetic fixtures and mocked provider calls only.
++A real end-to-end staging verification of TLS, credentials, Lua, actual
++source counts and search indexing is still required before production use.
+diff --git a/scripts/sync-maintenance-redis.mjs b/scripts/sync-maintenance-redis.mjs
+new file mode 100644
+index 0000000..f67fd66
+--- /dev/null
++++ b/scripts/sync-maintenance-redis.mjs
+@@ -0,0 +1,74 @@
++import { spawnSync } from 'node:child_process';
++import { pathToFileURL } from 'node:url';
++
++const PREFIX = 'uberfix:maintenance:';
++const HOST = 'cows-gate-cherries-38247.db.redis.io';
++const INDEX = `${PREFIX}idx:requests`;
++const SOURCE_HOSTS = new Set(['supabase.alazab.com', 'zrrffsjbfkphridqyais.supabase.co']);
++export const FIELDS = 'id,request_number,title,description,company_id,customer_id,branch_id,assigned_technician_id,category_id,status,priority,actual_cost,created_at,updated_at,closed_at,workflow_stage_v2,version';
++const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
++const STATUSES = new Set(['Open','Assigned','InProgress','Waiting','Completed','Rejected','Cancelled','In Progress','Closed','On Hold']);
++const EVAL_UPSERT = `local old=redis.call('HGET',KEYS[1],'source_version')\nif old and tonumber(old)>tonumber(ARGV[1]) then return 0 end\nlocal oldtime=redis.call('HGET',KEYS[1],'updated_at')\nif oldtime and tonumber(oldtime) and tonumber(oldtime)>tonumber(ARGV[2]) then return 0 end\nlocal n=tonumber(ARGV[3])\nfor i=1,n do local at=4+(i-1)*2; redis.call('HSET',KEYS[1],ARGV[at],ARGV[at+1]) end\nfor i=4+n*2,#ARGV do redis.call('HDEL',KEYS[1],ARGV[i]) end\nreturn 1`;
++function date(v) { if (v == null) return null; const n=Date.parse(v); if (!Number.isFinite(n)) throw new Error('invalid source timestamp'); return String(n); }
++export function mapRow(r) {
++  if (![r.id,r.company_id,r.branch_id,r.customer_id].every(v=>typeof v==='string' && UUID.test(v))) throw new Error('invalid source identity');
++  if (!STATUSES.has(r.status) || !Number.isSafeInteger(r.version) || r.version<0 || !r.created_at || typeof r.title!=='string') throw new Error('invalid source row');
++  if (r.actual_cost != null && (typeof r.actual_cost!=='number' || !Number.isFinite(r.actual_cost))) throw new Error('invalid source cost');
++  return {id:r.id, request_number:r.request_number, title:r.title, description:r.description, company_id:r.company_id, customer_id:r.customer_id, store_id:r.branch_id, technician_id:r.assigned_technician_id, category:r.category_id, status:r.status, priority:r.priority, cost:r.actual_cost, created_at:date(r.created_at), updated_at:date(r.updated_at ?? r.created_at), closed_at:date(r.closed_at), workflow_stage_v2:r.workflow_stage_v2, source_version:r.version};
++}
++export function upsertArgs(row) {
++  const mapped=mapRow(row), present=[], missing=[];
++  for(const [k,v] of Object.entries(mapped)) {if(v==null) missing.push(k); else present.push(k,String(v));}
++  return ['EVAL',EVAL_UPSERT,'1',`${PREFIX}request:${row.id}`,String(row.version),mapped.updated_at,String(present.length/2),...present,...missing];
++}
++export function resp(args) {
++  const parts=[Buffer.from(`*${args.length}\r\n`)];
++  for(const arg of args){ const b=Buffer.from(String(arg),'utf8'); parts.push(Buffer.from(`$${b.length}\r\n`),b,Buffer.from('\r\n')); }
++  return Buffer.concat(parts);
++}
++export function config(env) {
++  const src=new URL(env.SUPABASE_URL || '');
++  if (src.protocol!=='https:' || !SOURCE_HOSTS.has(src.hostname) || src.port || src.username || src.password || src.pathname!=='/' || src.search || src.hash) throw new Error('unexpected Supabase target');
++  const key=env.SUPABASE_SERVICE_ROLE_KEY;
++  if (!key) throw new Error('missing SUPABASE_SERVICE_ROLE_KEY');
++  const dest=new URL(env.UBERFIX_MAINTENANCE_REDIS_URL || '');
++  if (dest.protocol!=='rediss:' || dest.hostname!==HOST || dest.port!=='13318' || !['','/','/0'].includes(dest.pathname) || !dest.password || dest.search || dest.hash) throw new Error('unexpected Redis target or TLS not configured');
++  const args=['-h',HOST,'-p','13318','--tls','--sni',HOST,'--user',decodeURIComponent(dest.username || 'default')];
++  const childEnv={PATH:env.PATH || '/usr/bin:/bin',REDISCLI_AUTH:decodeURIComponent(dest.password)};
++  return {src,key,args,childEnv};
++}
++function cli(c,args,input) {
++  const p=spawnSync('redis-cli',[...c.args,...args],{env:c.childEnv,input,encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024});
++  if(p.error || p.status!==0) throw new Error('redis-cli failed (check TLS, credentials, permissions and connectivity)');
++  return p.stdout;
++}
++export async function run(c, {apply=false, fetcher=fetch, redis=cli, log=console.log}={}) {
++  if(redis(c,['--raw','PING']).trim()!=='PONG') throw new Error('Redis PING failed');
++  if(redis(c,['--raw','HGET',`${PREFIX}meta`,'name']).trim()!=='UberFix Maintenance') throw new Error('Redis namespace mismatch');
++  const index=redis(c,['--json','-2','FT.INFO',INDEX]);
++  const info=JSON.parse(index);
++  const def=Array.isArray(info) ? info[info.indexOf('index_definition')+1] : null;
++  if (!Array.isArray(info) || info[info.indexOf('index_name')+1]!==INDEX || !Array.isArray(def) || def[def.indexOf('key_type')+1]!=='HASH' || !Array.isArray(def[def.indexOf('prefixes')+1]) || !def[def.indexOf('prefixes')+1].includes(PREFIX+'request:')) throw new Error('Redis index verification failed');
++  if(apply && redis(c,['--raw','EVAL','return 1','0']).trim()!=='1') throw new Error('Redis Lua unavailable');
++  let cursor=null, total=0;
++  for(;;){
++    const url=new URL('/rest/v1/maintenance_requests',c.src);
++    url.searchParams.set('select',FIELDS); url.searchParams.set('order','id.asc'); url.searchParams.set('limit','200');
++    if(cursor) url.searchParams.set('id',`gt.${cursor}`);
++    const res=await fetcher(url,{headers:{apikey:c.key,Authorization:`Bearer ${c.key}`,Accept:'application/json'},signal:AbortSignal.timeout(30000)});
++    if(!res.ok) throw new Error(`Supabase read failed: HTTP ${res.status}`);
++    const rows=await res.json(); if(!Array.isArray(rows)) throw new Error('unexpected Supabase response');
++    if(!rows.length) break;
++    for(const r of rows){ if(typeof r.id!=='string' || (cursor && r.id.toLowerCase()<=cursor.toLowerCase())) throw new Error('pagination stalled'); cursor=r.id; }
++    const buffer=Buffer.concat(rows.map(r=>resp(upsertArgs(r))));
++    if(apply){ const result=redis(c,['--pipe','--pipe-timeout','60'],buffer); const match=result.match(/errors:\s*(\d+),\s*replies:\s*(\d+)/i); if(!match || Number(match[1])!==0 || Number(match[2])!==rows.length) throw new Error('Redis batch not fully acknowledged'); }
++    total+=rows.length;
++    log(`${apply?'applied':'validated'} ${total} rows`);
++  }
++  log(`${apply?'SYNC':'DRY RUN'} finished: ${total} source rows; no request created, no source changes`);
++  return total;
++}
++if(import.meta.url===pathToFileURL(process.argv[1] || '').href){
++  try { const args=process.argv.slice(2); if(args.some(a=>a!=='--apply') || args.length>1) throw new Error('only optional --apply is accepted'); await run(config(process.env),{apply:args.includes('--apply')}); }
++  catch(e){ console.error(e.message); process.exitCode=1; }
++}
+diff --git a/scripts/sync-maintenance-redis.test.mjs b/scripts/sync-maintenance-redis.test.mjs
+new file mode 100644
+index 0000000..4f76773
+--- /dev/null
++++ b/scripts/sync-maintenance-redis.test.mjs
+@@ -0,0 +1,14 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { mapRow, resp, upsertArgs, config, run } from './sync-maintenance-redis.mjs';
++const id='00000000-0000-0000-0000-000000000001';
++const row={id,company_id:id,branch_id:id,customer_id:id,request_number:'UF-1',title:'صيانة',description:null,assigned_technician_id:null,category_id:null,status:'InProgress',priority:'high',actual_cost:0,created_at:'2026-12-01T00:00:00Z',updated_at:null,closed_at:null,workflow_stage_v2:'in_progress',version:1};
++const env={SUPABASE_URL:'https://supabase.alazab.com',SUPABASE_SERVICE_ROLE_KEY:'test',UBERFIX_MAINTENANCE_REDIS_URL:'rediss://default:p%40ss@cows-gate-cherries-38247.db.redis.io:13318/0'};
++test('map actual schema without inventing completion, costs or status',()=>{const m=mapRow(row); assert.equal(m.store_id,id);assert.equal(m.status,'InProgress');assert.equal(m.cost,0);assert.equal(m.updated_at,'1796083200000');assert.equal(m.completed_at,undefined);assert.equal(m.closed_at,null);assert.equal(m.technician_id,null);assert.throws(()=>mapRow({...row,status:'pending'}));});
++test('UTF-8 RESP framing and safe nullable fields',()=>{assert.equal(resp(['ص']).toString(), '*1\r\n$2\r\nص\r\n');const a=upsertArgs(row);assert.equal(a[3],`uberfix:maintenance:request:${id}`);assert(a.includes('description'));assert(!a.includes('completed_at'));});
++test('validate exact destination and decoding',()=>{assert.equal(config(env).childEnv.REDISCLI_AUTH,'p@ss');assert.throws(()=>config({...env,UBERFIX_MAINTENANCE_REDIS_URL:env.UBERFIX_MAINTENANCE_REDIS_URL.replace('rediss:','redis:')}));assert.throws(()=>config({...env,SUPABASE_URL:'https://other.example'}));});
++function mockRedis(c,args,input){if(args.includes('PING'))return 'PONG';if(args.includes('HGET'))return 'UberFix Maintenance';if(args.includes('FT.INFO'))return JSON.stringify(['index_name','uberfix:maintenance:idx:requests','index_definition',['key_type','HASH','prefixes',['uberfix:maintenance:request:']]]);if(args.includes('EVAL'))return '1';if(args.includes('--pipe')){assert(Buffer.isBuffer(input));return 'errors: 0, replies: 1';}throw Error('unexpected command');}
++function source(){let n=0;return async url=>{if(n++) {assert.equal(url.searchParams.get('id'),`gt.${id}`);return Response.json([]);}return Response.json([row]);};}
++test('dry run writes nothing, validates all pages',async()=>{assert.equal(await run(config(env),{fetcher:source(),redis:(c,a,i)=>{assert(!a.includes('--pipe'));assert(!a.includes('EVAL'));return mockRedis(c,a,i);},log:()=>{}}),1);});
++test('apply requires successful pipeline acknowledgment',async()=>{assert.equal(await run(config(env),{apply:true,fetcher:source(),redis:mockRedis,log:()=>{}}),1);await assert.rejects(run(config(env),{apply:true,fetcher:source(),redis:(c,a,i)=>a.includes('--pipe')?'errors: 1, replies: 1':mockRedis(c,a,i),log:()=>{}}),/not fully acknowledged/);});
++test('reject wrong namespace before API read',async()=>{await assert.rejects(run(config(env),{redis:(c,a,i)=>a.includes('HGET')?'wrong':mockRedis(c,a,i),fetcher:()=>{throw Error('must not read');},log:()=>{}}),/namespace mismatch/);});
