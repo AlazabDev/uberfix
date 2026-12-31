@@ -115,6 +115,8 @@ export function PublicQuickRequestForm({ property, locale }: PublicQuickRequestF
       const { data, error } = await supabase.functions.invoke('submit-public-request', {
         body: {
           property_id: property.id,
+          // الرمز الموقّع في رابط QR يثبت أن الطلب جاء من رمز هذا العقار.
+          qr_token: new URLSearchParams(window.location.search).get('token') || undefined,
           service_type: selectedService,
           notes: notes.trim(),
           client_phone: phone.trim(),

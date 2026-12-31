@@ -1,3 +1,4 @@
+import { canChooseRouting, isTrustedServerCaller, stripUntrustedRouting } from './request-routing.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import { corsHeaders } from '../cors.ts';
 import { rateLimit, createRateLimitResponse } from '../rateLimiter.ts';
@@ -323,15 +324,25 @@ async function resolveCompanyBranch(
     if (uuidRegex.test(body.property_id)) {
       const { data: property } = await supabaseAdmin
         .from('properties')
-        .select('company_id, branch_id, address')
+        .select('company_id')
         .eq('id', body.property_id)
         .maybeSingle();
-      
-      if (property) {
-        companyId = companyId || property.company_id;
-        branchId = branchId || property.branch_id;
-      }
+
+      if (property?.company_id) companyId = companyId || property.company_id;
     }
+  }
+
+  // شركة معروفة بلا فرع: اختر أقدم فروعها هي، لا فرع شركة أخرى.
+  if (companyId && !branchId) {
+    const { data: ownBranch } = await supabaseAdmin
+      .from('branches')
+      .select('id')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (ownBranch?.id) branchId = ownBranch.id;
+    else companyId = '';
   }
 
   // If still no company/branch, resolve from defaults
@@ -963,6 +974,23 @@ export async function handleMaintenance(req: Request): Promise<Response> {
     const description = sanitize(body.description, 500);
     const location = sanitize(body.location, 200);
     const serviceLabel = SERVICE_LABELS[serviceType] || serviceType;
+
+    // ─── Routing fields only from proven callers ─────────────────
+    // القنوات العامة تُستدعى من المتصفح أيضًا؛ الزائر لا يختار شركة أو فرعًا أو عقارًا أو فنيًا.
+    const droppedRouting = stripUntrustedRouting(
+      body as unknown as Record<string, unknown>,
+      canChooseRouting({
+        hasConsumer: !!consumer,
+        channel: body.channel,
+        trustedServer: isTrustedServerCaller(
+          req.headers.get('authorization'),
+          Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+        ),
+      }),
+    );
+    if (droppedRouting.length) {
+      console.warn(`Gateway [${body.channel}] ignored routing fields from an unproven caller: ${droppedRouting.join(',')}`);
+    }
 
     // ─── Resolve Company & Branch ────────────────────────────────
     const orgResult = await resolveCompanyBranch(supabaseAdmin, body, consumer);

@@ -1,16 +1,20 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import { corsHeaders } from '../_shared/cors.ts';
 import { rateLimit } from '../_shared/rateLimiter.ts';
+import { propertyQrSigningSecret } from '../_shared/property-qr-token.ts';
+import { resolvePublicRouting, UUID_RE } from './routing.ts';
 
 /**
  * Public endpoint for submitting maintenance requests.
  * Supports two modes:
- * 1. QR mode: requires property_id (from QR code scan)
- * 2. Direct mode: requires an unambiguous branch name
+ * 1. QR mode: property_id plus the signed qr_token printed with the property link
+ * 2. Direct mode: the visitor states a branch (and optionally a company) in words
  *
- * Security: Rate limiting, input validation, no auth required.
- * This adapter never assigns technicians, never trusts a client-supplied channel,
- * and never falls back to the first company or branch in the database.
+ * Security: input validation, no auth required. A visitor's statement is a claim,
+ * not proof: no company or branch is looked up by name, a property is linked only
+ * with a valid signed token, and everything else lands in the general intake queue
+ * for staff to route. The response is the same whether or not anything matched.
+ * This adapter never assigns technicians and never trusts a client-supplied channel.
  */
 
 interface RequestMetadata {
@@ -25,6 +29,8 @@ interface RequestMetadata {
 
 interface RequestBody {
   property_id?: string;
+  /** رمز QR الموقّع المطبوع مع رابط العقار؛ بدونه لا يُربط الطلب بالعقار. */
+  qr_token?: string;
   client_name?: string;
   client_phone?: string;
   client_email?: string;
@@ -184,149 +190,33 @@ Deno.serve(async (req) => {
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
 
-    let companyId: string;
-    let branchId: string;
-    let propertyName = '';
-    let propertyAddress = '';
-    let resolvedBranchName = '';
-    let resolvedCompanyName = '';
-
-    if (body.property_id) {
-      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      if (!uuidRegex.test(body.property_id)) {
-        return jsonResponse(400, {
-          error: 'Invalid property ID',
-          message_ar: 'معرف العقار غير صحيح',
-        });
-      }
-
-      const { data: property, error: propError } = await supabaseAdmin
-        .from('properties')
-        .select('id, name, address, company_id, branch_id')
-        .eq('id', body.property_id)
-        .maybeSingle();
-
-      if (propError || !property) {
-        return jsonResponse(404, {
-          error: 'Property not found',
-          message_ar: 'العقار غير موجود',
-        });
-      }
-
-      companyId = property.company_id;
-      branchId = property.branch_id;
-      propertyName = property.name;
-      propertyAddress = property.address || '';
-    } else {
-      let companyIds: string[] | null = null;
-
-      if (sanitizedCompanyName) {
-        const { data: exactCompanies, error: companyError } = await supabaseAdmin
-          .from('companies')
-          .select('id, name')
-          .ilike('name', sanitizedCompanyName)
-          .limit(5);
-
-        if (companyError) {
-          console.error('Company lookup failed:', companyError);
-          return jsonResponse(500, {
-            error: 'Company lookup failed',
-            message_ar: 'تعذر التحقق من الشركة',
-          });
-        }
-
-        let companies = exactCompanies || [];
-        if (companies.length === 0) {
-          const { data: partialCompanies, error: partialCompanyError } = await supabaseAdmin
-            .from('companies')
-            .select('id, name')
-            .ilike('name', `%${sanitizedCompanyName}%`)
-            .limit(5);
-
-          if (partialCompanyError) {
-            console.error('Company partial lookup failed:', partialCompanyError);
-            return jsonResponse(500, {
-              error: 'Company lookup failed',
-              message_ar: 'تعذر التحقق من الشركة',
-            });
-          }
-          companies = partialCompanies || [];
-        }
-
-        if (companies.length !== 1) {
-          return jsonResponse(409, {
-            error: 'Company is ambiguous or not found',
-            message_ar: companies.length === 0
-              ? 'لم يتم العثور على الشركة المحددة'
-              : 'اسم الشركة غير محدد بدقة؛ يرجى كتابة الاسم الكامل',
-          });
-        }
-
-        companyIds = [companies[0].id];
-        resolvedCompanyName = companies[0].name;
-      }
-
-      const selectFields = 'id, name, address, company_id';
-      const { data: exactBranches, error: exactBranchError } = await supabaseAdmin
-        .from('branches')
-        .select(selectFields)
-        .ilike('name', sanitizedBranchName)
-        .limit(10);
-
-      if (exactBranchError) {
-        console.error('Branch lookup failed:', exactBranchError);
-        return jsonResponse(500, {
-          error: 'Branch lookup failed',
-          message_ar: 'تعذر التحقق من الفرع',
-        });
-      }
-
-      let branches = exactBranches || [];
-      if (branches.length === 0) {
-        const { data: partialBranches, error: partialBranchError } = await supabaseAdmin
-          .from('branches')
-          .select(selectFields)
-          .ilike('name', `%${sanitizedBranchName}%`)
-          .limit(10);
-
-        if (partialBranchError) {
-          console.error('Branch partial lookup failed:', partialBranchError);
-          return jsonResponse(500, {
-            error: 'Branch lookup failed',
-            message_ar: 'تعذر التحقق من الفرع',
-          });
-        }
-        branches = partialBranches || [];
-      }
-
-      if (companyIds) {
-        branches = branches.filter((branch) => companyIds!.includes(branch.company_id));
-      }
-
-      if (branches.length !== 1) {
-        return jsonResponse(409, {
-          error: 'Branch is ambiguous or not found',
-          message_ar: branches.length === 0
-            ? 'لم يتم العثور على الفرع المحدد'
-            : 'اسم الفرع غير محدد بدقة؛ يرجى كتابة اسم الشركة والفرع بالكامل',
-        });
-      }
-
-      const matchedBranch = branches[0];
-      companyId = matchedBranch.company_id;
-      branchId = matchedBranch.id;
-      resolvedBranchName = matchedBranch.name;
-      propertyAddress = matchedBranch.address || '';
-
-      if (!resolvedCompanyName) {
-        const { data: company } = await supabaseAdmin
-          .from('companies')
-          .select('name')
-          .eq('id', companyId)
-          .maybeSingle();
-        resolvedCompanyName = company?.name || '';
-      }
+    if (body.property_id && !UUID_RE.test(String(body.property_id))) {
+      return jsonResponse(400, {
+        error: 'Invalid property ID',
+        message_ar: 'معرف العقار غير صحيح',
+      });
     }
+
+    // ما يكتبه الزائر ادعاء لا إثبات: لا بحث بالاسم عن شركة أو فرع، والعقار يُربط برمز QR موقّع فقط.
+    const routing = await resolvePublicRouting(
+      {
+        propertyId: body.property_id,
+        qrToken: typeof body.qr_token === 'string' ? body.qr_token.trim().slice(0, 64) : undefined,
+        statedBranchName: sanitizedBranchName || undefined,
+        statedCompanyName: sanitizedCompanyName || undefined,
+      },
+      {
+        signingSecret: propertyQrSigningSecret(),
+        loadProperty: async (propertyId) => {
+          const { data } = await supabaseAdmin
+            .from('properties')
+            .select('id, name, address, company_id, qr_token_version')
+            .eq('id', propertyId)
+            .maybeSingle();
+          return data;
+        },
+      },
+    );
 
     const serviceLabel = SERVICE_LABELS[serviceType] || { ar: serviceType, en: serviceType };
 
@@ -338,21 +228,16 @@ Deno.serve(async (req) => {
         client_email: sanitizedEmail || undefined,
         service_type: serviceType,
         priority,
-        description: sanitizedNotes || `طلب صيانة ${serviceLabel.ar}`,
-        location: sanitizedLocation || propertyAddress || resolvedBranchName || undefined,
-        property_id: body.property_id || undefined,
-        branch_name: resolvedBranchName || sanitizedBranchName || undefined,
-        company_id: companyId,
-        branch_id: branchId,
+        description: [sanitizedNotes || `طلب صيانة ${serviceLabel.ar}`, routing.staffNote].filter(Boolean).join('\n\n'),
+        location: sanitizedLocation || routing.propertyAddress || sanitizedBranchName || undefined,
+        property_id: routing.propertyId,
+        company_id: routing.companyId,
         images: body.images,
         latitude: hasGeo ? latNum : undefined,
         longitude: hasGeo ? lngNum : undefined,
-        source_id: body.property_id || undefined,
+        source_id: routing.propertyId,
         source_metadata: {
-          submission_mode: body.property_id ? 'qr' : 'direct',
-          property_name: propertyName || undefined,
-          resolved_company_name: resolvedCompanyName || undefined,
-          resolved_branch_name: resolvedBranchName || undefined,
+          ...routing.metadata,
           original_service_type: originalServiceType,
           normalized_service_type: serviceType,
           ...submittedMetadata,

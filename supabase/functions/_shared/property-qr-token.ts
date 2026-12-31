@@ -54,3 +54,7 @@ export async function verifyPropertyQrToken(
   }
   return mismatch === 0;
 }
+/** سرّ توقيع رموز QR؛ مصدر واحد حتى تتحقق كل الدوال من الرمز نفسه. */
+export function propertyQrSigningSecret(): string {
+  return Deno.env.get('UBERFIX_GATEWAY_JWT_SECRET') ?? '';
+}
